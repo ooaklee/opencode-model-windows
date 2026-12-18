@@ -1,0 +1,43 @@
+{
+  "name": "opencode-model-windows",
+  "version": "0.1.0",
+  "description": "Route OpenCode requests to a fallback model during scheduled time windows.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ooaklee/opencode-model-windows.git"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "llm",
+    "model-routing",
+    "ai",
+    "cost-optimisation",
+    "model-fallback",
+    "scheduling"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./router": "./src/router.js"
+  },
+  "files": [
+    "src",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "smoke": "node scripts/smoke.mjs",
+    "preview": "node src/preview.js"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.2.7",
+    "jsonc-parser": "3.3.1"
+  },
+  "bin": {
+    "opencode-model-windows": "./src/preview.js"
+  }
+}

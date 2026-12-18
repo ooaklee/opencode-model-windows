@@ -1,0 +1,22 @@
+{
+  "plugins": [
+    {
+      "package": "./opencode-model-windows",
+      "options": {
+        "debug": true,
+        "kinds": ["primary", "compaction"],
+        "models": {
+          "omni-route/ds/deepseek-v4-pro": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ],
+            "fallback": "omni-route/zai/glm-5.3"
+          }
+        }
+      }
+    }
+  ]
+}
