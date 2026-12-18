@@ -6,7 +6,7 @@ Adapted from [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/642
 
 ## Install from source
 
-Use Node.js 22 or later and npm. If you already have a checkout, start with `npm ci` in the plugin directory.
+Use Node.js 22.19 or later and npm. If you already have a checkout, start with `npm ci` in the plugin directory.
 
 ```sh
 git clone https://github.com/ooaklee/opencode-model-windows.git
@@ -71,6 +71,12 @@ The installed npm binary is also called `opencode-model-windows`. Pass one JSONC
 ## Development
 
 The schedule and routing engine have no runtime dependencies. The server entry uses `@opencode/plugin` and the offline preview uses `jsonc-parser`. Use `npm pack` to create a local installable tarball. The test and smoke scripts live in the source distribution.
+
+### Dependency updates and checks
+
+[Dependabot](.github/dependabot.yml) checks npm packages and GitHub Actions every Monday at 09:00 London time. It groups minor and patch updates by ecosystem. Major updates and changes to `@opencode/plugin` get separate pull requests for review. Dependabot can also propose security fixes between scheduled checks. Updates require a manual merge.
+
+[Plugin CI](.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26, checks the workflow with actionlint and smoke-tests the npm tarball against OpenCode 2.2.7 with a local mock provider. When changing the supported CLI version, update the version in `scripts/smoke.mjs`, the release URL and checksum in CI, and this guide.
 
 ## Licence
 
