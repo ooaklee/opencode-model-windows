@@ -11,8 +11,6 @@ updates:
       prefix: "chore(deps)"
     groups:
       npm-minor-and-patch:
-        # Review changes to OpenCode's experimental API in a separate PR.
-        exclude-patterns: ["@opencode/plugin"]
         update-types: ["minor", "patch"]
 
   - package-ecosystem: github-actions

@@ -1,8 +1,7 @@
-import { Plugin } from "@opencode/plugin"
 import { createRouter, label } from "./router.js"
 
 const id = "opencode-model-windows"
-export default Plugin.define({
+export default {
   id,
   async setup(ctx) {
     const router = createRouter(ctx.options ?? {})
@@ -30,4 +29,4 @@ export default Plugin.define({
     })
     return () => hook.dispose()
   },
-})
+}
