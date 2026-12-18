@@ -2,7 +2,11 @@
 
 An OpenCode v2 server plugin that switches models on a schedule. Keep a long coding session running through a peak pricing window by sending the next request to another model on the same OpenCode provider. No proxy, cron jobs or API keys in the plugin.
 
-Adapted from [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712). This independent plugin uses the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve). Tested on OpenCode 2.2.7, macOS, with a local OpenAI-compatible server.
+![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
+
+The [example schedule](examples/opencode.jsonc) routes requests from a pinned DeepSeek model to GLM from 06:00 until 10:00 UTC on weekdays. The animation shows [offline previews](#preview-without-sending-a-request) at three fixed times. No provider requests are sent.
+
+Adapted from [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712). This independent plugin uses the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve). Tested with OpenCode 2.2.7 on macOS and Linux using a local OpenAI-compatible server.
 
 ## Install from source
 
@@ -19,7 +23,16 @@ npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z
 
 The optional smoke test expects OpenCode 2.2.7 on Linux or macOS. For a version manager, set OPENCODE_BIN to the absolute path of the actual executable. The test uses a private server, isolated config and loopback mock. It never needs your provider credentials.
 
-To install from the npm tarball, put the archive in a dedicated directory and run `npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz` there. The plugin directory is then `node_modules/opencode-model-windows` inside that directory.
+## Install from a release
+
+Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0) into an empty directory. Verify the archive and install it there.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
+```
+
+The plugin directory is now `node_modules/opencode-model-windows` inside that directory.
 
 ## Enable
 
