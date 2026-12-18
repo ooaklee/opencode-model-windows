@@ -70,4 +70,8 @@ The installed npm binary is also called `opencode-model-windows`. Pass one JSONC
 
 ## Development
 
-The schedule and routing engine have no runtime dependencies. The server entry uses `@opencode/plugin` and the offline preview uses `jsonc-parser`. Use `npm pack` to create a local installable tarball. The test and smoke scripts live in the source distribution. The plugin uses the [MIT licence](LICENSE) and retains the upstream OpenCode copyright notice.
+The schedule and routing engine have no runtime dependencies. The server entry uses `@opencode/plugin` and the offline preview uses `jsonc-parser`. Use `npm pack` to create a local installable tarball. The test and smoke scripts live in the source distribution.
+
+## Licence
+
+This plugin is distributed under the [MIT licence](LICENSE) and retains the original OpenCode copyright notice.
