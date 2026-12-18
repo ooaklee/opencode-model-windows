@@ -34,7 +34,7 @@
     "preview": "node src/preview.js"
   },
   "dependencies": {
-    "@opencode/plugin": "2.2.7",
+    "@opencode/plugin": "2.5.1",
     "jsonc-parser": "3.3.1"
   },
   "bin": {
