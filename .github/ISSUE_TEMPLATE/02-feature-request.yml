@@ -1,0 +1,75 @@
+name: Feature request
+description: Suggest a change to how the plugin schedules, selects or previews models.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [current routing rules](https://github.com/ooaklee/opencode-model-windows#rules) and [existing issues](https://github.com/ooaklee/opencode-model-windows/issues?q=is%3Aissue) first.
+
+        Use fictional model names and examples. Keep credentials, private endpoints, prompts and personal details out of public issues.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Installation or configuration
+        - Schedules and time zones
+        - Model selection, variants or fallbacks
+        - Sessions and request types
+        - Offline preview
+        - Documentation or examples
+        - Other or unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed outcome
+      description: Give a concrete example of what should happen and how you would check the result.
+      placeholder: |
+        When a session crosses a schedule boundary, I want to see which
+        model will serve the next request and when the selection will change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What have you tried, and where did it fall short?
+
+  - type: textarea
+    id: project-boundary
+    attributes:
+      label: Project boundary
+      description: Which part could the plugin handle? Mention any support you think OpenCode or the provider would need to add.
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Privacy, cost and compatibility
+      description: Could this change where prompts go, what users pay, which model a session remembers or how existing rules work? Write "none" or "unsure" if appropriate.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: submission-checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched open and closed issues for this idea.
+          required: true
+        - label: I confirmed that the request and any attachments contain no sensitive information.
+          required: true

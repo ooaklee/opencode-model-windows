@@ -1,0 +1,104 @@
+name: Bug report
+description: Report a problem with model routing, scheduling, installation or the preview.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search existing issues](https://github.com/ooaklee/opencode-model-windows/issues?q=is%3Aissue) first. For a scheduling problem, the [offline preview](https://github.com/ooaklee/opencode-model-windows#preview-without-sending-a-request) can help reproduce it without sending a model request.
+
+        **This report is public.** Do not post vulnerabilities, credentials, private endpoints, prompts, transcripts, local paths or your full OpenCode configuration. Use sample names and check any logs or attachments before sharing.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Installation or configuration
+        - Schedules and time zones
+        - Model selection, variants or fallbacks
+        - Sessions and request types
+        - Offline preview
+        - Documentation or examples
+        - Other or unsure
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Plugin and OpenCode versions
+      description: Give the plugin version or commit and the output of `opencode --version`. Mention any unavailable version.
+      placeholder: "opencode-model-windows 0.1.0, OpenCode 2.2.7"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and runtime
+      description: Include the Node.js version for preview or installation problems.
+      placeholder: "macOS on arm64, Node.js 22"
+
+  - type: textarea
+    id: rule
+    attributes:
+      label: Minimal routing rule
+      description: Share only the relevant plugin options. Use sample provider and model names that preserve the relationship between the models.
+      placeholder: |
+        {
+          "models": {
+            "lab/primary": {
+              "timezone": "Europe/London",
+              "windows": [{ "days": ["fri"], "start": "22:00", "end": "04:00" }],
+              "fallback": "lab/backup"
+            }
+          }
+        }
+      render: json
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the command or session steps. For routing, give the date and time with a UTC offset, how you selected the model and the request type if known.
+      placeholder: |
+        1. Pin lab/primary in a new session.
+        2. Send a prompt at 2026-12-19T01:00:00Z.
+        3. Check the model shown on the assistant message.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened? If you compared the preview with a live request, include both results.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted output
+      description: Include only the few lines of the warning, error or preview that show the problem.
+      render: text
+
+  - type: checkboxes
+    id: submission-checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched open and closed issues for this problem.
+          required: true
+        - label: I confirmed that the report and any attachments contain no sensitive information.
+          required: true

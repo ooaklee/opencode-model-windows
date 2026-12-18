@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Check the routing rules
+    url: https://github.com/ooaklee/opencode-model-windows#rules
+    about: Check how time windows, provider IDs, variants and fallback chains work.
+  - name: Preview a schedule offline
+    url: https://github.com/ooaklee/opencode-model-windows#preview-without-sending-a-request
+    about: Check a route at a specific time without contacting a provider.
