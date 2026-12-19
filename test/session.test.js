@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { EventEmitter, on } from "node:events"
+import { setImmediate } from "node:timers/promises"
 import plugin from "../src/index.js"
 import { parseRef } from "../src/router.js"
 
@@ -167,6 +168,25 @@ test("rechecks activity and the live selection after a slow catalogue lookup", a
   assert.equal(f.store.size, 0)
 })
 
+test("manual reselection during a catalogue lookup cancels an in-flight restoration", async t => {
+  const f = await fixture(t)
+  await f.prompt()
+  f.time("10:00")
+  const list = f.ctx.model.list
+  f.ctx.model.list = async () => {
+    await f.ctx.session.switchModel({ sessionID: "one", model: c })
+    await f.ctx.session.switchModel({ sessionID: "one", model: b })
+    await setImmediate()
+    return list()
+  }
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, b)
+  f.ctx.model.list = list
+  await f.prompt()
+  assert.deepEqual(f.switches.map(({ model }) => model), [b, c, b])
+  assert.equal(f.store.size, 0)
+})
+
 test("reconciles a failed prompt against the live selection before restoring", async t => {
   const f = await fixture(t)
   await Promise.all([f.prompt(), f.prompt("two")])
@@ -288,4 +308,31 @@ test("storage failures warn without replaying a prompt or leaking the underlying
   assert.equal(f.store.size, 0)
   assert.ok(f.warnings.mock.callCount() >= 2)
   assert.doesNotMatch(JSON.stringify(f.warnings.mock.calls.map(call => call.arguments)), /private details/)
+})
+
+test("restoration waits for both the pinned model and its same-provider fallback", async t => {
+  const f = await fixture(t, { models: {
+    "deepseek/pro": { windows: [window], fallback: "deepseek/lite" },
+    "deepseek/lite": { windows: [{ start: "06:00", end: "08:00" }], fallback: "zai/glm#low" },
+  } })
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, b)
+  f.time("08:00")
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, b)
+  assert.equal(f.store.size, 1)
+  assert.equal(f.warnings.mock.callCount(), 1)
+
+  const lite = parseRef("deepseek/lite")
+  f.catalogue.push({ ...lite, enabled: true, variants: [] })
+  f.catalogue[0].enabled = false
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, b)
+  f.catalogue[0].enabled = true
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, a)
+  assert.equal(f.store.size, 0)
+  const event = { kind: "primary", model: f.sessions.one.model }
+  await f.hooks.get("experimental.model.resolve")(event)
+  assert.deepEqual(event.model, lite)
 })

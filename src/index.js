@@ -9,26 +9,30 @@ export default {
     if (!router.sources.length || !router.kinds.length) return
 
     // Providers finish registering asynchronously. Check only when switching.
-    async function canUse(target) {
-      let entry
+    async function canUse(...targets) {
+      let catalog
       try {
-        const catalog = (await ctx.model.list()).data
-        entry = catalog.find(m => m.providerID === target.providerID && m.id === target.id)
+        catalog = (await ctx.model.list()).data
+        if (!Array.isArray(catalog)) throw new Error("Invalid catalogue")
       } catch {
         console.warn("[" + id + "] Cannot read model catalogue. Keeping the current selection.")
         return false
       }
-      if (!entry || entry.enabled === false ||
-        (target.variant && target.variant !== "default" && !entry.variants?.some(v => v.id === target.variant))) {
-        console.warn("[" + id + "] Model or variant unavailable: " + label(target) + ". Keeping the current selection.")
-        return false
+      for (const target of new Set(targets)) {
+        const entry = catalog.find(m => m.providerID === target.providerID && m.id === target.id)
+        const variant = target.variant
+        if (!entry || entry.enabled === false ||
+          (variant && variant !== "default" && !entry.variants?.some(v => v.id === variant))) {
+          console.warn("[" + id + "] Model or variant unavailable: " + label(target) + ". Keeping the current selection.")
+          return false
+        }
       }
       return true
     }
 
     const request = await ctx.session.hook("experimental.model.resolve", async event => {
       const { target, path, crossesProvider } = router.route(event.model, new Date(), event.kind)
-      if (path.length === 1 || crossesProvider || !await canUse(target)) return
+      if (path.length === 1 || crossesProvider || !(await canUse(target))) return
       // Replace the full reference: the selected model's variant may not exist on the fallback.
       event.model = { ...target }
       if (router.debug) console.info("[" + id + "] " + event.kind + " " + path.join(" -> "))

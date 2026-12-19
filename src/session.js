@@ -14,6 +14,7 @@ function busy({ time }) {
 // can change models between turns, so the live selection always takes precedence.
 export async function installSessionSwitcher(ctx, router, canUse) {
   const pending = new Map()
+  const checking = new Set()
   async function apply(sessionID) {
     const key = "session:" + sessionID
     const session = await ctx.session.get({ sessionID })
@@ -30,7 +31,10 @@ export async function installSessionSwitcher(ctx, router, canUse) {
     const route = router.route(preferred, new Date())
     // A route back within the original provider belongs to the request hook.
     const target = route.crossesProvider ? route.target : preferred
-    if (sameModel(current, target) || !await canUse(target)) return
+    if (sameModel(current, target)) return
+    // Restoring a pin can also activate a same-provider fallback. Check both
+    // before leaving a working provider, using one snapshot of the catalogue.
+    if (!(await canUse(target, route.target))) return
 
     // The catalogue lookup can overlap a manual selection or a new turn.
     const latest = await ctx.session.get({ sessionID })
@@ -38,7 +42,7 @@ export async function installSessionSwitcher(ctx, router, canUse) {
       if (saved) await ctx.storage.remove(key)
       return
     }
-    if (busy(latest)) return
+    if (busy(latest) || !checking.has(sessionID) || controller.signal.aborted) return
     try {
       await ctx.session.switchModel({ sessionID, model: target })
     } catch {
@@ -74,7 +78,11 @@ export async function installSessionSwitcher(ctx, router, canUse) {
     if (delivery === "queue") return
     // Let already dispatched selection events enter this session's queue first.
     await setImmediate()
-    if (!controller.signal.aborted) await serial(sessionID, () => apply(sessionID))
+    if (controller.signal.aborted) return
+    await serial(sessionID, () => {
+      checking.add(sessionID)
+      return apply(sessionID).finally(() => checking.delete(sessionID))
+    })
   })
 
   // Detect a user switching away and back between prompts, even when the final
@@ -82,6 +90,9 @@ export async function installSessionSwitcher(ctx, router, canUse) {
   async function observe() {
     const types = ["session.model.selected", "session.deleted"]
     for await (const { type, data } of ctx.event.subscribe({ types, signal: controller.signal })) {
+      // Invalidate the decision immediately, even if the user switches back
+      // before the lookup returns. Storage cleanup still runs in session order.
+      checking.delete(data.sessionID)
       const key = "session:" + data.sessionID
       void serial(data.sessionID, async () => {
         if (type === "session.deleted") return ctx.storage.remove(key)
