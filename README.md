@@ -3,9 +3,9 @@
 [![npm version](https://img.shields.io/npm/v/%40ooaklee%2Fopencode-model-windows)](https://www.npmjs.com/package/@ooaklee/opencode-model-windows)
 [![Plugin CI](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml/badge.svg)](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml)
 
-Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. Both models must use the same OpenCode provider.
+Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. By default, both models use the same OpenCode provider. This branch also supports [opt-in switching between providers](#switching-between-providers).
 
-[Installing](#installing) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Installing](#installing) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
 
@@ -102,10 +102,34 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
 
 Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
 
+## Switching between providers
+
+**Unreleased, planned for v0.2.0.** Use a [Git checkout](#using-git) containing this change. The published npm package and GitHub archive at v0.1.0 only support models on the same provider.
+
+To switch between direct DeepSeek and Z.AI connections, connect both providers in OpenCode and pin your preferred model in the session. Copy the plugin entry from [the cross-provider example](examples/cross-provider.jsonc) into `opencode.jsonc`. Keep `"crossProvider": true` inside `options`, include `primary` if you specify `kinds`, and use your own provider and model IDs. Reload OpenCode.
+
+| Weekday prompt (UTC) | Visible session selection |
+| --- | --- |
+| 05:59 | Your pinned DeepSeek model and variant |
+| 06:00 | GLM with its default variant, or the variant in `fallback` |
+| 10:00 | The original DeepSeek model and variant |
+
+OpenCode checks the schedule when you send a prompt to an idle session. A switch changes the visible selection and persists across restarts. Busy sessions, explicitly queued prompts and unpinned sessions do not trigger a switch. Neither tool steps nor background requests trigger provider changes. If the window ends during a response, restoration waits for the next eligible prompt.
+
+The plugin stores the preferred and selected model references in OpenCode's plugin storage for that session. Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
+
+**A schedule is not a spending limit.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns and the current model may incur charges. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
+
+Preview this example from the checkout without making a provider request.
+
+```sh
+npm run preview -- examples/cross-provider.jsonc 2026-12-18T06:00:00Z primary
+```
+
 ## Rules
 
 - Keys are exact `provider/model` references. Nested model IDs are preserved. One rule applies to all variants of that model. A fallback may append `#variant`. Otherwise the original variant is dropped on a switch.
-- Both references must have the same provider ID. OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…`. A direct `deepseek/…` to `zai/…` switch is unsupported.
+- With `options.crossProvider` omitted or false, both references must have the same provider ID. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
 - `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule requires a non-empty `windows` array and a fallback.
 - Times are local HH:mm in an IANA time zone (default UTC). The start is inclusive, the end exclusive. Equal endpoints mean the entire local day. A Friday 22:00–04:00 window includes early Saturday. Omit days for every day. Repeated local minutes during a DST change match twice and skipped minutes never match.
 - Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows, time zones, mismatched provider IDs, cycles and excessively long chains cause setup to fail. Validate with the preview before enabling.
@@ -121,7 +145,7 @@ npm test
 npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
-For an integration check, run `npm run smoke` with OpenCode 2.2.7 on macOS or Linux. If you use a version manager, set `OPENCODE_BIN` to the absolute path of the executable. The test uses isolated configuration and a local mock provider. It never needs your provider credentials.
+For an integration check, run `npm run smoke` with OpenCode 2.2.7 on macOS or Linux. If you use a version manager, set `OPENCODE_BIN` to the absolute path of the executable. The test uses isolated configuration and two local mock providers with distinct dummy credentials. It checks which endpoint receives each request, including after restarting OpenCode. It never needs your provider credentials.
 
 The server plugin has no runtime dependencies. Only the preview CLI uses `jsonc-parser`. Use `npm pack` to create a local installable archive.
 
