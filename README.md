@@ -88,7 +88,7 @@ For multiple windows, see the [two-window example](examples/opencode.jsonc). To 
 
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, try a Friday morning inside the example window.
+From the directory containing `opencode.jsonc`, try a Friday morning inside the example window. This v0.1.0 command supports same-provider schedules only. For cross-provider schedules, [run the preview from the checkout](#switching-between-providers).
 
 ```sh
 npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
@@ -116,7 +116,9 @@ To switch between direct DeepSeek and Z.AI connections, connect both providers i
 
 OpenCode checks the schedule when you send a prompt to an idle session. A switch changes the visible selection and persists across restarts. Busy sessions, explicitly queued prompts and unpinned sessions do not trigger a switch. Neither tool steps nor background requests trigger provider changes. If the window ends during a response, restoration waits for the next eligible prompt.
 
-The plugin stores the preferred and selected model references in OpenCode's plugin storage for that session. Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
+**Choose a provider you trust with the session contents.** The fallback provider receives the request and its conversation context. The plugin stores only the preferred and selected model references in OpenCode's plugin storage for that session.
+
+Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
 
 **A schedule is not a spending limit.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns and the current model may incur charges. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
 
@@ -132,7 +134,7 @@ npm run preview -- examples/cross-provider.jsonc 2026-12-18T06:00:00Z primary
 - With `options.crossProvider` omitted or false, both references must have the same provider ID. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
 - `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule requires a non-empty `windows` array and a fallback.
 - Times are local HH:mm in an IANA time zone (default UTC). The start is inclusive, the end exclusive. Equal endpoints mean the entire local day. A Friday 22:00–04:00 window includes early Saturday. Omit days for every day. Repeated local minutes during a DST change match twice and skipped minutes never match.
-- Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows, time zones, mismatched provider IDs, cycles and excessively long chains cause setup to fail. Validate with the preview before enabling.
+- Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows or time zones, cycles and excessively long chains cause setup to fail. Validate with the preview before enabling.
 - `options.kinds` defaults to `["primary", "compaction"]`. You can include `"title"` and `"generate"` or use an empty array to disable all routing. Set `options.debug` to true to log substitutions.
 - **The original model can still incur charges.** If the plugin cannot read the model catalogue or the chosen fallback model or variant is unavailable, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
 
@@ -155,7 +157,7 @@ This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.c
 
 [Dependabot](.github/dependabot.yml) checks npm packages and GitHub Actions every Monday at 09:00 London time. It groups minor and patch updates by ecosystem. Major updates get separate pull requests for review. Dependabot can also propose security fixes between scheduled checks. Updates require a manual merge.
 
-[Plugin CI](.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26, checks the workflow with actionlint and smoke-tests the npm tarball against OpenCode 2.2.7 with a local mock provider. When changing the supported CLI version, update the version in `scripts/smoke.mjs`, the release URL and checksum in CI, and this guide.
+[Plugin CI](.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26, checks the workflow with actionlint and smoke-tests the npm tarball against OpenCode 2.2.7 with two local mock providers. When changing the supported CLI version, update the version in `scripts/smoke.mjs`, the release URL and checksum in CI, and this guide.
 
 ## Licence
 
