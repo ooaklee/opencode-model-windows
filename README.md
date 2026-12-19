@@ -1,70 +1,106 @@
 # opencode-model-windows
 
-An OpenCode v2 server plugin that switches models on a schedule. Keep a long coding session running through a peak pricing window by sending the next request to another model on the same OpenCode provider. No proxy, cron jobs or API keys in the plugin.
+[![npm version](https://img.shields.io/npm/v/%40ooaklee%2Fopencode-model-windows)](https://www.npmjs.com/package/@ooaklee/opencode-model-windows)
+[![Plugin CI](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml/badge.svg)](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml)
+
+Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. Both models must use the same OpenCode provider.
+
+[Installing](#installing) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
 
-The [example schedule](examples/opencode.jsonc) routes requests from a pinned DeepSeek model to GLM from 06:00 until 10:00 UTC on weekdays. The animation shows [offline previews](#preview-without-sending-a-request) at three fixed times. No provider requests are sent.
+The demo previews a weekday schedule in UTC. OmniRoute serves both DeepSeek and GLM under one provider ID. The preview evaluates the schedule locally without provider credentials.
 
-Adapted from [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712). This independent plugin uses the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve). Tested with OpenCode 2.2.7 on macOS and Linux using a local OpenAI-compatible server.
+## Installing
 
-## Install from npm
+Choose one method, then [configure your schedule](#configuration). For npm or Git, start in the directory that contains your project's `opencode.jsonc`.
 
-Add this object to the top-level `plugins` array in your project or global `opencode.jsonc`. OpenCode installs [the npm package](https://www.npmjs.com/package/@ooaklee/opencode-model-windows) for you. Replace the example model IDs with two models from the same provider in your OpenCode catalogue.
+### Using npm
 
-```json
-{
-  "package": "@ooaklee/opencode-model-windows@0.1.0",
-  "options": {
-    "models": {
-      "omni-route/ds/deepseek-v4-pro": {
-        "mode": "block",
-        "timezone": "UTC",
-        "windows": [
-          { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
-        ],
-        "fallback": "omni-route/zai/glm-5.3"
-      }
-    }
-  }
-}
+```sh
+npm install @ooaklee/opencode-model-windows
 ```
 
-Restart OpenCode or run `opencode reload` to apply your changes. To remove the plugin, remove its entry and reload.
+Use `"./node_modules/@ooaklee/opencode-model-windows"` for `package`, as shown in the example below.
 
-See [the complete two-window example](examples/opencode.jsonc). Set your own schedule and check both models are available in OpenCode. The plugin reads the schedule from your options and checks fallback models against the OpenCode catalogue. It does not change your configuration or fetch prices.
+### Using Git
 
-**Pin the preferred model** in your session or set it on a dedicated agent. At 09:45 UTC on Friday the example sends the next eligible request to GLM. At 10:00 UTC an explicitly selected DeepSeek model is available again. An in-flight response is never interrupted. In an unpinned session OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model. The plugin never guesses that a manual switch was temporary.
-
-## Other installation options
-
-For a local installation, use the same configuration above and replace `package` with the path to your plugin directory. Paths are relative to `opencode.jsonc`. Use `./opencode-model-windows` for a checkout next to the config file or `./node_modules/opencode-model-windows` for the original GitHub archive installed alongside it.
-
-### Install from source
-
-Use Node.js 22.19 or later and npm. If you already have a checkout, start with `npm ci` in the plugin directory.
+Clone the repository if you want to customise the plugin or run its tests. Use Node.js 22.19 or later and npm.
 
 ```sh
 git clone https://github.com/ooaklee/opencode-model-windows.git
 cd opencode-model-windows
 npm ci --ignore-scripts
-npm test
-npm run smoke
-npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z
+cd ..
 ```
 
-The optional smoke test expects OpenCode 2.2.7 on Linux or macOS. For a version manager, set OPENCODE_BIN to the absolute path of the actual executable. The test uses a private server, isolated config and loopback mock. It never needs your provider credentials.
+Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file.
 
-### Install from the GitHub release
+### Using OpenCode
 
-Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0) into an empty directory. Verify the archive and install it there.
+To let [OpenCode install the package](https://opencode.ai/docs/build/plugins) directly, set `package` to `"@ooaklee/opencode-model-windows@0.1.0"` in your project or global configuration. You can skip the shell commands above.
+
+<details>
+<summary>Using the original GitHub release archive</summary>
+
+Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0). In the directory containing your `opencode.jsonc`, verify and install the archive.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
 ```
 
-The plugin directory is now `node_modules/opencode-model-windows` inside that directory.
+This archive predates the npm scope. Set `package` to `"./node_modules/opencode-model-windows"`.
+
+</details>
+
+## Configuration
+
+This example sends requests to GLM on weekdays from 06:00 until 10:00 UTC. At 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
+
+Save this as `opencode.jsonc`. If you already have a `plugins` array, append just the object inside it. Match `package` to your installation method and choose two model IDs from the same provider in your OpenCode catalogue.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "./node_modules/@ooaklee/opencode-model-windows",
+      "options": {
+        "models": {
+          "omni-route/ds/deepseek-v4-pro": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ],
+            "fallback": "omni-route/zai/glm-5.3"
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+Restart OpenCode or run `opencode reload`. **Pin the preferred model** in your session or set it on a dedicated agent. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
+
+For multiple windows, see the [two-window example](examples/opencode.jsonc). To disable the plugin, remove its entry and reload.
+
+## Preview without sending a request
+
+From the directory containing `opencode.jsonc`, try a Friday morning inside the example window.
+
+```sh
+npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
+```
+
+```text
+Schedule preview at 2026-12-18T09:45:00.000Z (primary, catalogue not checked)
+omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
+  Next change: 2026-12-18T10:00:00.000Z -> omni-route/ds/deepseek-v4-pro
+```
+
+Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
 
 ## Rules
 
@@ -76,26 +112,20 @@ The plugin directory is now `node_modules/opencode-model-windows` inside that di
 - `options.kinds` defaults to `["primary", "compaction"]`. You can include `"title"` and `"generate"` or use an empty array to disable all routing. Set `options.debug` to true to log substitutions.
 - **The original model can still incur charges.** If the plugin cannot read the model catalogue or the chosen fallback model or variant is unavailable, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
 
-## Preview without sending a request
+## Development
 
-Run the preview against your configuration with npm.
-
-```sh
-npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
-```
-
-From a source checkout, you can try the bundled example.
+From the Git checkout, run the tests and preview the bundled example.
 
 ```sh
-npm run preview -- examples/opencode.jsonc
+npm test
 npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
-The installed npm binary is also called `opencode-model-windows`. Pass one JSONC config containing the plugin entry, optionally followed by an ISO instant with an explicit offset and the request kind. Preview displays each configured route and the next change within eight days, in UTC. It evaluates that file alone and does not query the live catalogue or claim that a request was served. To inspect actual substitutions, enable debug logging and check the assistant message's model.
+For an integration check, run `npm run smoke` with OpenCode 2.2.7 on macOS or Linux. If you use a version manager, set `OPENCODE_BIN` to the absolute path of the executable. The test uses isolated configuration and a local mock provider. It never needs your provider credentials.
 
-## Development
+The server plugin has no runtime dependencies. Only the preview CLI uses `jsonc-parser`. Use `npm pack` to create a local installable archive.
 
-The server plugin has no runtime dependencies. It exports an `id` and a `setup` function that OpenCode loads directly. Only the offline preview uses `jsonc-parser`. Use `npm pack` to create a local installable tarball. The test and smoke scripts live in the source distribution.
+This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712) using the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve).
 
 ### Dependency updates and checks
 
