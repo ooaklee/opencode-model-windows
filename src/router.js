@@ -16,9 +16,10 @@ export const key = ref => ref.providerID + "/" + ref.id
 export const label = ref => key(ref) + (ref.variant ? "#" + ref.variant : "")
 
 export function createRouter(options) {
-  fields(options, ["models", "kinds", "debug"], "options")
-  const { models = {}, kinds: enabled = ["primary", "compaction"], debug = false } = options
+  fields(options, ["models", "kinds", "debug", "crossProvider"], "options")
+  const { models = {}, kinds: enabled = ["primary", "compaction"], debug = false, crossProvider = false } = options
   if (typeof debug !== "boolean") throw new Error("debug must be boolean")
+  if (typeof crossProvider !== "boolean") throw new Error("crossProvider must be boolean")
   if (!Array.isArray(enabled) || enabled.some(kind => !kinds.includes(kind))) {
     throw new Error("kinds must be an array of primary, compaction, title or generate")
   }
@@ -30,7 +31,9 @@ export function createRouter(options) {
       if (source.variant) throw new Error("Use a model key without a variant")
       const available = compileSchedule(rule)
       const fallback = parseRef(rule.fallback)
-      if (fallback.providerID !== source.providerID) throw new Error("Fallback must use the same OpenCode provider")
+      if (!crossProvider && fallback.providerID !== source.providerID) {
+        throw new Error("Fallback must use the same OpenCode provider unless options.crossProvider is true")
+      }
       rules.set(name, { available, fallback })
     } catch (error) {
       throw new Error(name + ": " + error.message, { cause: error })
@@ -48,16 +51,22 @@ export function createRouter(options) {
   }
   function route(source, date, kind = "primary") {
     let target = source
+    let crossesProvider = false
     const path = [label(source)]
     if (enabled.includes(kind)) {
       let rule = rules.get(key(target))
       while (rule && !rule.available(date)) {
+        if (rule.fallback.providerID !== target.providerID) {
+          // Never apply a partial chain to a title, compaction or generation request.
+          if (kind !== "primary") return { target: source, path: [label(source)], crossesProvider: false }
+          crossesProvider = true
+        }
         target = rule.fallback
         path.push(label(target))
         rule = rules.get(key(target))
       }
     }
-    return { target, path }
+    return { target, path, crossesProvider }
   }
-  return { route, debug, kinds: enabled, sources: [...rules.keys()] }
+  return { route, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
 }

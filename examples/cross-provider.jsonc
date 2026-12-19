@@ -1,0 +1,23 @@
+{
+  "plugins": [
+    {
+      // This path assumes the plugin directory sits beside opencode.jsonc.
+      "package": "./opencode-model-windows",
+      "options": {
+        "crossProvider": true,
+        "kinds": ["primary"],
+        "models": {
+          // Replace both references with models from your connected providers.
+          "deepseek/deepseek-v4-pro": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ],
+            "fallback": "zai/glm-5.3"
+          }
+        }
+      }
+    }
+  ]
+}
