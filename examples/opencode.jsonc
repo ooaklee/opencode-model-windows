@@ -1,7 +1,7 @@
 {
   "plugins": [
     {
-      "package": "./opencode-model-windows",
+      "package": "@ooaklee/opencode-model-windows@0.1.0",
       "options": {
         "debug": true,
         "kinds": ["primary", "compaction"],

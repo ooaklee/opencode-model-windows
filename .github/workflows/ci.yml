@@ -61,7 +61,7 @@ jobs:
       - name: Test routing against a local mock provider
         env:
           OPENCODE_BIN: ${{ runner.temp }}/opencode
-          PLUGIN_DIR: ${{ runner.temp }}/consumer/node_modules/opencode-model-windows
+          PLUGIN_DIR: ${{ runner.temp }}/consumer/node_modules/@ooaklee/opencode-model-windows
         run: npm run smoke
 
   actionlint:

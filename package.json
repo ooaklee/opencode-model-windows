@@ -1,6 +1,9 @@
 {
-  "name": "opencode-model-windows",
+  "name": "@ooaklee/opencode-model-windows",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Route OpenCode requests to a fallback model during scheduled time windows.",
   "license": "MIT",
   "repository": {

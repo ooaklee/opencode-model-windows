@@ -8,39 +8,13 @@ The [example schedule](examples/opencode.jsonc) routes requests from a pinned De
 
 Adapted from [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712). This independent plugin uses the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve). Tested with OpenCode 2.2.7 on macOS and Linux using a local OpenAI-compatible server.
 
-## Install from source
+## Install from npm
 
-Use Node.js 22.19 or later and npm. If you already have a checkout, start with `npm ci` in the plugin directory.
-
-```sh
-git clone https://github.com/ooaklee/opencode-model-windows.git
-cd opencode-model-windows
-npm ci --ignore-scripts
-npm test
-npm run smoke
-npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z
-```
-
-The optional smoke test expects OpenCode 2.2.7 on Linux or macOS. For a version manager, set OPENCODE_BIN to the absolute path of the actual executable. The test uses a private server, isolated config and loopback mock. It never needs your provider credentials.
-
-## Install from a release
-
-Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0) into an empty directory. Verify the archive and install it there.
-
-```sh
-shasum -a 256 -c SHA256SUMS
-npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
-```
-
-The plugin directory is now `node_modules/opencode-model-windows` inside that directory.
-
-## Enable
-
-Add this object to the top-level `plugins` array in your project or global `opencode.jsonc`. The example assumes the `opencode-model-windows` directory sits next to that file. If you installed elsewhere, set `package` to the plugin directory's path relative to the config file or use an absolute path.
+Add this object to the top-level `plugins` array in your project or global `opencode.jsonc`. OpenCode installs [the npm package](https://www.npmjs.com/package/@ooaklee/opencode-model-windows) for you. Replace the example model IDs with two models from the same provider in your OpenCode catalogue.
 
 ```json
 {
-  "package": "./opencode-model-windows",
+  "package": "@ooaklee/opencode-model-windows@0.1.0",
   "options": {
     "models": {
       "omni-route/ds/deepseek-v4-pro": {
@@ -62,6 +36,36 @@ See [the complete two-window example](examples/opencode.jsonc). Set your own sch
 
 **Pin the preferred model** in your session or set it on a dedicated agent. At 09:45 UTC on Friday the example sends the next eligible request to GLM. At 10:00 UTC an explicitly selected DeepSeek model is available again. An in-flight response is never interrupted. In an unpinned session OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model. The plugin never guesses that a manual switch was temporary.
 
+## Other installation options
+
+For a local installation, use the same configuration above and replace `package` with the path to your plugin directory. Paths are relative to `opencode.jsonc`. Use `./opencode-model-windows` for a checkout next to the config file or `./node_modules/opencode-model-windows` for the original GitHub archive installed alongside it.
+
+### Install from source
+
+Use Node.js 22.19 or later and npm. If you already have a checkout, start with `npm ci` in the plugin directory.
+
+```sh
+git clone https://github.com/ooaklee/opencode-model-windows.git
+cd opencode-model-windows
+npm ci --ignore-scripts
+npm test
+npm run smoke
+npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z
+```
+
+The optional smoke test expects OpenCode 2.2.7 on Linux or macOS. For a version manager, set OPENCODE_BIN to the absolute path of the actual executable. The test uses a private server, isolated config and loopback mock. It never needs your provider credentials.
+
+### Install from the GitHub release
+
+Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0) into an empty directory. Verify the archive and install it there.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
+```
+
+The plugin directory is now `node_modules/opencode-model-windows` inside that directory.
+
 ## Rules
 
 - Keys are exact `provider/model` references. Nested model IDs are preserved. One rule applies to all variants of that model. A fallback may append `#variant`. Otherwise the original variant is dropped on a switch.
@@ -73,6 +77,14 @@ See [the complete two-window example](examples/opencode.jsonc). Set your own sch
 - **The original model can still incur charges.** If the plugin cannot read the model catalogue or the chosen fallback model or variant is unavailable, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
 
 ## Preview without sending a request
+
+Run the preview against your configuration with npm.
+
+```sh
+npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
+```
+
+From a source checkout, you can try the bundled example.
 
 ```sh
 npm run preview -- examples/opencode.jsonc
