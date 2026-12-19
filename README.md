@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/%40ooaklee%2Fopencode-model-windows)](https://www.npmjs.com/package/@ooaklee/opencode-model-windows)
 [![Plugin CI](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml/badge.svg)](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml)
 
-Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. By default, both models use the same OpenCode provider. This branch also supports [opt-in switching between providers](#switching-between-providers).
+Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. By default, both models share an OpenCode provider. Enable [provider switching](#switching-between-providers) to use separate connections.
 
 [Installing](#installing) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
@@ -14,6 +14,8 @@ The demo previews a weekday schedule in UTC. OmniRoute serves both DeepSeek and 
 ## Installing
 
 Choose one method, then [configure your schedule](#configuration). For npm or Git, start in the directory that contains your project's `opencode.jsonc`.
+
+For [provider switching](#switching-between-providers), use a [Git checkout](#using-git) that includes `examples/cross-provider.jsonc`. The v0.1.0 npm package and GitHub archive support same-provider schedules only.
 
 ### Using npm
 
@@ -56,7 +58,7 @@ This archive predates the npm scope. Set `package` to `"./node_modules/opencode-
 
 ## Configuration
 
-This example sends requests to GLM on weekdays from 06:00 until 10:00 UTC. At 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
+This example uses a single OmniRoute connection for both models. It sends requests to GLM on weekdays from 06:00 until 10:00 UTC. At 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
 
 Save this as `opencode.jsonc`. If you already have a `plugins` array, append just the object inside it. Match `package` to your installation method and choose two model IDs from the same provider in your OpenCode catalogue.
 
@@ -82,13 +84,13 @@ Save this as `opencode.jsonc`. If you already have a `plugins` array, append jus
 }
 ```
 
-Restart OpenCode or run `opencode reload`. **Pin the preferred model** in your session or set it on a dedicated agent. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
+Restart OpenCode or run `opencode reload`. For this same-provider example, **pin the preferred model** in your session or set it on a dedicated agent. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
 
 For multiple windows, see the [two-window example](examples/opencode.jsonc). To disable the plugin, remove its entry and reload.
 
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, try a Friday morning inside the example window. This v0.1.0 command supports same-provider schedules only. For cross-provider schedules, [run the preview from the checkout](#switching-between-providers).
+From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For cross-provider schedules, [run the preview from the checkout](#switching-between-providers).
 
 ```sh
 npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
@@ -104,9 +106,12 @@ Omit the timestamp and request kind to check the current time for a primary requ
 
 ## Switching between providers
 
-**Unreleased, planned for v0.2.0.** Use a [Git checkout](#using-git) containing this change. The published npm package and GitHub archive at v0.1.0 only support models on the same provider.
+Set `options.crossProvider` to `true` to switch a pinned session between providers on a schedule. For example, you can use DeepSeek and Z.AI directly with separate OpenCode connections.
 
-To switch between direct DeepSeek and Z.AI connections, connect both providers in OpenCode and pin your preferred model in the session. Copy the plugin entry from [the cross-provider example](examples/cross-provider.jsonc) into `opencode.jsonc`. Keep `"crossProvider": true` inside `options`, include `primary` if you specify `kinds`, and use your own provider and model IDs. Reload OpenCode.
+1. Connect both providers in OpenCode.
+2. Copy the plugin entry from the [cross-provider example](examples/cross-provider.jsonc) into the `plugins` array in `opencode.jsonc`. Replace any existing entry for this plugin.
+3. Set `package` to the path of your local plugin directory and use model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
+4. Run `opencode reload` and pin your preferred model in the session. An agent default alone does not trigger provider switching.
 
 | Weekday prompt (UTC) | Visible session selection |
 | --- | --- |
@@ -114,15 +119,15 @@ To switch between direct DeepSeek and Z.AI connections, connect both providers i
 | 06:00 | GLM with its default variant, or the variant in `fallback` |
 | 10:00 | The original DeepSeek model and variant |
 
-OpenCode checks the schedule when you send a prompt to an idle session. A switch changes the visible selection and persists across restarts. Busy sessions, explicitly queued prompts and unpinned sessions do not trigger a switch. Neither tool steps nor background requests trigger provider changes. If the window ends during a response, restoration waits for the next eligible prompt.
+The plugin checks the schedule when you send a prompt to an idle session. A switch changes the visible selection and persists across restarts. Busy sessions, explicitly queued prompts and unpinned sessions do not trigger a switch. Neither tool steps nor background requests trigger provider changes. If the window ends during a response, restoration waits for the next eligible prompt.
 
 **Choose a provider you trust with the session contents.** The fallback provider receives the request and its conversation context. The plugin stores only the preferred and selected model references in OpenCode's plugin storage for that session.
 
 Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
 
-**A schedule is not a spending limit.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns and the current model may incur charges. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
+**The current model can still incur charges.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns you and keeps the current selection. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
 
-Preview this example from the checkout without making a provider request.
+From the plugin directory, preview the switch to GLM at 06:00 UTC without sending a provider request.
 
 ```sh
 npm run preview -- examples/cross-provider.jsonc 2026-12-18T06:00:00Z primary

@@ -1,7 +1,7 @@
 {
   "plugins": [
     {
-      // Use a local checkout next to opencode.jsonc. npm v0.1.0 lacks this option.
+      // This path assumes the plugin directory sits beside opencode.jsonc.
       "package": "./opencode-model-windows",
       "options": {
         "crossProvider": true,
