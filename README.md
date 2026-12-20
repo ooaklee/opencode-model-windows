@@ -9,7 +9,7 @@ Switch OpenCode models on a schedule. Route requests to a fallback during peak p
 
 ![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
 
-The demo previews a weekday schedule in UTC. OmniRoute serves both DeepSeek and GLM under one provider ID. The preview evaluates the schedule locally without provider credentials.
+The demo shows the second of two weekday windows in UTC. OmniRoute serves both DeepSeek and GLM under one provider ID. The preview evaluates the schedule locally without provider credentials.
 
 ## Installing
 
@@ -58,7 +58,9 @@ This archive predates the npm scope. Set `package` to `"./node_modules/opencode-
 
 ## Configuration
 
-This example uses a single OmniRoute connection for both models. It sends requests to GLM on weekdays from 06:00 until 10:00 UTC. At 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
+This example uses one OmniRoute connection for both models. It routes requests to GLM from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. At 04:00 and 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
+
+[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. **The plugin does not check a holiday calendar.** To keep using DeepSeek on a holiday, temporarily remove that weekday from both `days` lists and reload OpenCode. Restore the weekday and reload afterwards.
 
 Save this as `opencode.jsonc`. If you already have a `plugins` array, append just the object inside it. Match `package` to your installation method and choose two model IDs from the same provider in your OpenCode catalogue.
 
@@ -73,6 +75,7 @@ Save this as `opencode.jsonc`. If you already have a `plugins` array, append jus
             "mode": "block",
             "timezone": "UTC",
             "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
               { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
             ],
             "fallback": "omni-route/zai/glm-5.3"
@@ -86,7 +89,7 @@ Save this as `opencode.jsonc`. If you already have a `plugins` array, append jus
 
 Restart OpenCode or run `opencode reload`. For this same-provider example, **pin the preferred model** in your session or set it on a dedicated agent. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
 
-For multiple windows, see the [two-window example](examples/opencode.jsonc). To disable the plugin, remove its entry and reload.
+See the [complete OmniRoute example](examples/opencode.jsonc). To disable the plugin, remove its entry and reload.
 
 ## Preview without sending a request
 
@@ -113,9 +116,13 @@ Set `options.crossProvider` to `true` to switch a pinned session between provide
 3. Set `package` to the path of your local plugin directory and use model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
 4. Run `opencode reload` and pin your preferred model in the session. An agent default alone does not trigger provider switching.
 
+The cross-provider example uses the [same weekday windows and manual holiday adjustments](#configuration).
+
 | Weekday prompt (UTC) | Visible session selection |
 | --- | --- |
-| 05:59 | Your pinned DeepSeek model and variant |
+| 00:59 | Your pinned DeepSeek model and variant |
+| 01:00 | GLM with its default variant, or the variant in `fallback` |
+| 04:00 | The original DeepSeek model and variant |
 | 06:00 | GLM with its default variant, or the variant in `fallback` |
 | 10:00 | The original DeepSeek model and variant |
 
@@ -127,9 +134,10 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 
 **The current model can still incur charges.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns you and keeps the current selection. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
 
-From the plugin directory, preview the switch to GLM at 06:00 UTC without sending a provider request.
+From the plugin directory, preview the start of each window without sending a provider request.
 
 ```sh
+npm run preview -- examples/cross-provider.jsonc 2026-12-18T01:00:00Z primary
 npm run preview -- examples/cross-provider.jsonc 2026-12-18T06:00:00Z primary
 ```
 
