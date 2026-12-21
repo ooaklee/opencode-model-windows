@@ -1,0 +1,24 @@
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.2.0",
+      "options": {
+        "crossProvider": true,
+        "kinds": ["primary"],
+        "models": {
+          // Replace both references with models from your connected providers.
+          "deepseek/deepseek-v4-pro": {
+            "mode": "block",
+            "timezone": "UTC",
+            // These windows repeat every weekday, including Chinese public holidays.
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ],
+            "fallback": "zai/glm-5.3"
+          }
+        }
+      }
+    }
+  ]
+}

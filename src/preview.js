@@ -20,6 +20,15 @@ function preview(file, at, kind = "primary") {
   if (!router.kinds.includes(kind)) throw new Error("Routing disabled for " + kind)
   if (!router.sources.length) throw new Error("No model schedules configured")
   console.log("Schedule preview at " + date.toISOString() + " (" + kind + ", catalogue not checked)")
+  if (router.crossProvider) {
+    if (kind === "primary") {
+      console.log("Provider switches apply on the next non-queued user prompt in an idle session with a pinned model.")
+      console.log("When the preferred model is available again, the next eligible prompt restores the original selection.")
+      console.log("Changing the model or variant manually cancels restoration.")
+    } else {
+      console.log("Only primary user prompts can switch providers.")
+    }
+  }
   for (const name of router.sources) {
     const ref = parseRef(name)
     const { path } = router.route(ref, date, kind)

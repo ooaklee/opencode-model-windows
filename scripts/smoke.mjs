@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url'
 
 const project = process.env.PLUGIN_DIR ? resolve(process.env.PLUGIN_DIR) : fileURLToPath(new URL('..', import.meta.url))
 const version = '2.2.7'
-const models = ['primary', 'backup', 'unrelated']
 const requestLog = []
 const sockets = new Set()
 const interrupted = new AbortController()
@@ -112,38 +111,57 @@ function completion(model) {
     + 'data: [DONE]\n\n'
 }
 
-const mock = createServer({ requestTimeout: 5_000 }, async (req, res) => {
-  if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
-    requestLog.push({ rejected: `${req.method} ${req.url}` })
-    res.writeHead(404).end()
-    return
-  }
-  try {
-    let body = ''
-    for await (const chunk of req.setEncoding('utf8')) {
-      body += chunk
-      if (body.length > 1_000_000) throw new Error('request too large')
-    }
-    const { model, stream } = JSON.parse(body)
-    requestLog.push({ model, stream })
-    if (!models.includes(model) || stream !== true) {
-      res.writeHead(400).end('Expected a streaming request for a configured lab model')
+function createProvider(provider, models) {
+  const apiKey = `offline-smoke-${provider}`
+  const mock = createServer({ requestTimeout: 5_000 }, async (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+      requestLog.push({ rejected: `${req.method} ${req.url}` })
+      res.writeHead(404).end()
       return
     }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(completion(model))
-  } catch (error) {
-    requestLog.push({ rejected: error.message })
-    res.writeHead(400).end('Invalid mock request')
+    try {
+      let body = ''
+      for await (const chunk of req.setEncoding('utf8')) {
+        body += chunk
+        if (body.length > 1_000_000) throw new Error('request too large')
+      }
+      const { model, stream } = JSON.parse(body)
+      const authenticated = req.headers.authorization === `Bearer ${apiKey}`
+      requestLog.push({ provider, model, stream, authenticated, variant: req.headers['x-smoke-variant'] })
+      if (!authenticated || !models.includes(model) || stream !== true) {
+        res.writeHead(400).end('Expected a streaming request for a configured lab model')
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(completion(model))
+    } catch (error) {
+      requestLog.push({ rejected: error.message })
+      res.writeHead(400).end('Invalid mock request')
+    }
+  })
+  mock.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.once('close', () => sockets.delete(socket))
+  })
+  mock.on('connect', (req, socket) => {
+    requestLog.push({ rejected: `CONNECT ${req.url}` })
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+  })
+  return {
+    mock,
+    async start() {
+      mock.listen(0, '127.0.0.1')
+      await deadline(once(mock, 'listening'), 3_000, 'Local provider did not start')
+      return {
+        name: `Smoke ${provider}`,
+        package: '@opencode/ai/providers/openai-compatible',
+        settings: { baseURL: `http://127.0.0.1:${mock.address().port}/v1`, apiKey },
+        models: Object.fromEntries(models.map((id) => [id, {
+          name: id, limit: { context: 100_000, output: 1_000 },
+        }])),
+      }
+    },
   }
-})
-mock.on('connection', (socket) => {
-  sockets.add(socket)
-  socket.once('close', () => sockets.delete(socket))
-})
-mock.on('connect', (req, socket) => {
-  requestLog.push({ rejected: `CONNECT ${req.url}` })
-  socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
-})
+}
 
 async function smoke() {
   if (!['darwin', 'linux'].includes(process.platform)) {
@@ -151,6 +169,8 @@ async function smoke() {
   }
   await assertNoManagedConfig()
   const binary = await findBinary()
+  const lab = createProvider('lab', ['primary', 'backup', 'unrelated'])
+  const other = createProvider('other', ['secondary'])
   const root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-model-windows-smoke-')))
   try {
     const paths = Object.fromEntries(['home', 'work', 'config', 'cache', 'data', 'state', 'runtime', 'tmp']
@@ -158,9 +178,6 @@ async function smoke() {
     await Promise.all(Object.values(paths).map((path) => mkdir(path, { mode: 0o700 })))
     const catalog = join(root, 'models.json')
     await writeFile(catalog, '{}')
-    mock.listen(0, '127.0.0.1')
-    await deadline(once(mock, 'listening'), 3_000, 'Local provider did not start')
-    const local = `http://127.0.0.1:${mock.address().port}`
     const config = {
       model: 'lab/primary',
       update: 'disable',
@@ -173,17 +190,10 @@ async function smoke() {
           mode: 'block', windows: [{ start: '00:00', end: '00:00' }], fallback: 'lab/backup',
         } } },
       }],
-      providers: { lab: {
-        name: 'Smoke lab',
-        package: '@opencode/ai/providers/openai-compatible',
-        settings: { baseURL: `${local}/v1`, apiKey: 'offline-smoke-placeholder' },
-        models: Object.fromEntries(models.map((id) => [id, {
-          name: id, limit: { context: 100_000, output: 1_000 },
-        }])),
-      } },
+      providers: { lab: await lab.start(), other: await other.start() },
     }
+    const local = `http://127.0.0.1:${lab.mock.address().port}`
     const configPath = join(root, 'opencode.json')
-    await writeFile(configPath, JSON.stringify(config))
     // Do not inherit provider credentials, service discovery, proxies, or config overrides.
     const env = {
       PATH: `${dirname(binary)}:/usr/bin:/bin`,
@@ -218,28 +228,64 @@ async function smoke() {
       'Smoke requires the installed OpenCode 2.2.7 executable')
     await access(join(project, 'src', 'index.js'), constants.R_OK)
 
-    for (const [pinned, expected] of [['primary', 'backup'], ['unrelated', 'unrelated'], ['primary', 'primary']]) {
-      if (expected === 'primary') {
-        config.plugins[0].options.models['lab/primary'].mode = 'allow'
-        await writeFile(configPath, JSON.stringify(config))
-      }
+    async function prompt(args, provider, model, variant) {
+      await writeFile(configPath, JSON.stringify(config))
       const offset = requestLog.length
       const { stdout, stderr } = await run(binary, [
-        'run', '--standalone', '--model', `lab/${pinned}`, '--title', `Model window smoke: ${pinned}`,
+        'run', '--standalone', ...args, '--title', 'Model window smoke',
         'Reply with the lab smoke response. Do not use tools.',
       ], paths.work, env, 30_000)
-      const context = `lab/${pinned} should use lab/${expected}\nstdout:\n${stdout}\nstderr:\n${stderr}`
-      assert.deepEqual(requestLog.slice(offset), [{ model: expected, stream: true }], context)
-      assert.ok(stdout.includes(reply(expected)), `CLI did not render the mock response: ${context}`)
-      console.log(`PASS: lab/${pinned} → lab/${expected}`)
+      const expected = `${provider}/${model}${variant ? '#' + variant : ''}`
+      const context = `${args.join(' ')} should use ${expected}\nstdout:\n${stdout}\nstderr:\n${stderr}`
+      assert.deepEqual(requestLog.slice(offset), [{ provider, model, stream: true, authenticated: true, variant }], context)
+      assert.ok(stdout.includes(reply(model)), `CLI did not render the mock response: ${context}`)
+      console.log(`PASS: ${args.join(' ')} → ${expected}`)
     }
+
+    const options = config.plugins[0].options
+    const rule = options.models['lab/primary']
+    await prompt(['--model', 'lab/primary'], 'lab', 'backup')
+    await prompt(['--model', 'lab/unrelated'], 'lab', 'unrelated')
+    rule.mode = 'allow'
+    await prompt(['--model', 'lab/primary'], 'lab', 'primary')
+
+    // Each standalone invocation restarts OpenCode against the same isolated DB. Flip
+    // an all-day rule instead of waiting for a clock boundary. Pin the first turn only.
+    const session = ['--session', 'ses_model_windows_smoke']
+    const variant = (id) => ({ id, headers: { 'x-smoke-variant': id } })
+    config.providers.lab.models.primary.variants = [variant('preferred')]
+    config.providers.other.models.secondary.variants = [variant('economy'), variant('manual')]
+    options.crossProvider = true
+    rule.fallback = 'other/secondary#economy'
+    await prompt([...session, '--model', 'lab/primary#preferred'], 'lab', 'primary', 'preferred')
+    rule.mode = 'block'
+    await prompt(session, 'other', 'secondary', 'economy')
+    await prompt(['--session', 'ses_model_windows_unpinned'], 'lab', 'primary')
+    await prompt(session, 'other', 'secondary', 'economy')
+
+    // Another session pinned directly to the fallback must not inherit restoration.
+    const direct = ['--session', 'ses_model_windows_direct']
+    await prompt([...direct, '--model', 'other/secondary#economy'], 'other', 'secondary', 'economy')
+    rule.mode = 'allow'
+    await prompt(direct, 'other', 'secondary', 'economy')
+    await prompt(session, 'lab', 'primary', 'preferred')
+
+    // A fallback with no variant drops the preferred variant. A subsequent manual
+    // variant change on that provider cancels restoration across the next restart.
+    rule.mode = 'block'
+    rule.fallback = 'other/secondary'
+    await prompt(session, 'other', 'secondary')
+    await prompt([...session, '--model', 'other/secondary#manual'], 'other', 'secondary', 'manual')
+    rule.mode = 'allow'
+    await prompt(session, 'other', 'secondary', 'manual')
   } finally {
     try {
       for (const socket of sockets) socket.destroy()
-      if (mock.listening) {
+      await Promise.all([lab, other].map(async ({ mock }) => {
+        if (!mock.listening) return
         await deadline(new Promise((done, reject) => mock.close((error) => error ? reject(error) : done())),
           3_000, 'Local provider did not close')
-      }
+      }))
     } finally {
       await deadline(rm(root, { recursive: true, force: true }), 3_000, `Could not remove ${root} in time`)
     }
