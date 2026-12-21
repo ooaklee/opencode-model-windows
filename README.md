@@ -5,64 +5,21 @@
 
 Switch OpenCode models on a schedule. Route requests to a fallback during peak pricing hours and return to your pinned model when the window ends. By default, both models share an OpenCode provider. Enable [provider switching](#switching-between-providers) to use separate connections.
 
-[Installing](#installing) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
 
 The demo shows the second of two weekday windows in UTC. OmniRoute serves both DeepSeek and GLM under one provider ID. The preview evaluates the schedule locally without provider credentials.
 
-## Installing
+## Install from npm
 
-Choose one method, then [configure your schedule](#configuration). For npm or Git, start in the directory that contains your project's `opencode.jsonc`.
+[OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy the configuration below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration.
 
-The examples pin version `0.2.0` for [provider switching](#switching-between-providers). If your npm registry does not have this version, use a [Git checkout](#using-git) that includes `examples/cross-provider.jsonc`. Version `0.1.0` supports same-provider schedules only.
+### Configuration
 
-### Using npm
+This example uses one OmniRoute connection. Choose two model IDs from your OpenCode catalogue that share a provider, or see [switching between providers](#switching-between-providers) for separate connections.
 
-```sh
-npm install @ooaklee/opencode-model-windows@0.2.0
-```
-
-To use the local installation, replace the example’s `package` value with `"./node_modules/@ooaklee/opencode-model-windows"`.
-
-### Using Git
-
-Clone the repository if you want to customise the plugin or run its tests. Use Node.js 22.19 or later and npm.
-
-```sh
-git clone https://github.com/ooaklee/opencode-model-windows.git
-cd opencode-model-windows
-npm ci --ignore-scripts
-cd ..
-```
-
-Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file.
-
-### Using OpenCode
-
-To let [OpenCode install the package](https://opencode.ai/docs/build/plugins) directly, set `package` to `"@ooaklee/opencode-model-windows@0.2.0"` in your project or global configuration. You can skip the shell commands above.
-
-<details>
-<summary>Using the original GitHub release archive</summary>
-
-Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0). In the directory containing your `opencode.jsonc`, verify and install the archive.
-
-```sh
-shasum -a 256 -c SHA256SUMS
-npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
-```
-
-This archive predates the npm scope. Set `package` to `"./node_modules/opencode-model-windows"`.
-
-</details>
-
-## Configuration
-
-This example uses one OmniRoute connection for both models. It routes requests to GLM from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. At 04:00 and 10:00, the next request uses the pinned DeepSeek model again. Requests already in progress finish on the model that started them.
-
-[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. **The plugin does not check a holiday calendar.** To keep using DeepSeek on a holiday, temporarily remove that weekday from both `days` lists and reload OpenCode. Restore the weekday and reload afterwards.
-
-Save this as `opencode.jsonc`. If you already have a `plugins` array, append just the object inside it. Match `package` to your installation method and choose two model IDs from the same provider in your OpenCode catalogue.
+When you select DeepSeek V4 Pro, the plugin routes requests to GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
 
 ```json
 {
@@ -87,9 +44,48 @@ Save this as `opencode.jsonc`. If you already have a `plugins` array, append jus
 }
 ```
 
-Restart OpenCode or run `opencode reload`. For this same-provider example, **pin the preferred model** in your session or set it on a dedicated agent. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
+Restart OpenCode or run `opencode reload`. **Pin the preferred DeepSeek model** in your session or set it on a dedicated agent. At 04:00 and 10:00 UTC, the next request uses DeepSeek again. A response already in progress finishes on the model that started it. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
+
+[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. **The plugin repeats both windows every weekday, including holidays.** To skip a holiday, temporarily remove that weekday from both `days` lists and reload OpenCode. Restore the weekday and reload afterwards.
 
 See the [complete OmniRoute example](examples/opencode.jsonc). To disable the plugin, remove its entry and reload.
+
+### Install locally with npm
+
+If you prefer to manage the dependency yourself, run this command in the directory containing `opencode.jsonc`.
+
+```sh
+npm install @ooaklee/opencode-model-windows@0.2.0
+```
+
+In the [same two-window configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
+
+### Using Git
+
+From the directory containing `opencode.jsonc`, clone the repository if you want to customise the plugin or run its tests. Use Node.js 22.19 or later and npm.
+
+```sh
+git clone https://github.com/ooaklee/opencode-model-windows.git
+cd opencode-model-windows
+npm ci --ignore-scripts
+cd ..
+```
+
+Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file.
+
+<details>
+<summary>Using the original GitHub release archive</summary>
+
+Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0). In the directory containing your `opencode.jsonc`, verify and install the archive.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
+```
+
+This archive predates the npm scope and supports same-provider schedules only. Set `package` to `"./node_modules/opencode-model-windows"`.
+
+</details>
 
 ## Preview without sending a request
 
@@ -113,7 +109,7 @@ Set `options.crossProvider` to `true` to switch a pinned session between provide
 
 1. Connect both providers in OpenCode.
 2. Copy the plugin entry from the [cross-provider example](examples/cross-provider.jsonc) into the `plugins` array in `opencode.jsonc`. Replace any existing entry for this plugin.
-3. If you installed the plugin locally, use the path from the [installation instructions](#installing). Choose model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
+3. If you installed the plugin locally, use the path for [npm](#install-locally-with-npm) or [Git](#using-git). Choose model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
 4. Run `opencode reload` and pin your preferred model in the session. An agent default alone does not trigger provider switching.
 
 The cross-provider example uses the [same weekday windows and manual holiday adjustments](#configuration).
