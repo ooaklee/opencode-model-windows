@@ -15,15 +15,15 @@ The demo shows the second of two weekday windows in UTC. OmniRoute serves both D
 
 Choose one method, then [configure your schedule](#configuration). For npm or Git, start in the directory that contains your project's `opencode.jsonc`.
 
-For [provider switching](#switching-between-providers), use a [Git checkout](#using-git) that includes `examples/cross-provider.jsonc`. The v0.1.0 npm package and GitHub archive support same-provider schedules only.
+The examples pin version `0.2.0` for [provider switching](#switching-between-providers). If your npm registry does not have this version, use a [Git checkout](#using-git) that includes `examples/cross-provider.jsonc`. Version `0.1.0` supports same-provider schedules only.
 
 ### Using npm
 
 ```sh
-npm install @ooaklee/opencode-model-windows
+npm install @ooaklee/opencode-model-windows@0.2.0
 ```
 
-Use `"./node_modules/@ooaklee/opencode-model-windows"` for `package`, as shown in the example below.
+To use the local installation, replace the example’s `package` value with `"./node_modules/@ooaklee/opencode-model-windows"`.
 
 ### Using Git
 
@@ -40,7 +40,7 @@ Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relat
 
 ### Using OpenCode
 
-To let [OpenCode install the package](https://opencode.ai/docs/build/plugins) directly, set `package` to `"@ooaklee/opencode-model-windows@0.1.0"` in your project or global configuration. You can skip the shell commands above.
+To let [OpenCode install the package](https://opencode.ai/docs/build/plugins) directly, set `package` to `"@ooaklee/opencode-model-windows@0.2.0"` in your project or global configuration. You can skip the shell commands above.
 
 <details>
 <summary>Using the original GitHub release archive</summary>
@@ -68,7 +68,7 @@ Save this as `opencode.jsonc`. If you already have a `plugins` array, append jus
 {
   "plugins": [
     {
-      "package": "./node_modules/@ooaklee/opencode-model-windows",
+      "package": "@ooaklee/opencode-model-windows@0.2.0",
       "options": {
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
@@ -93,10 +93,10 @@ See the [complete OmniRoute example](examples/opencode.jsonc). To disable the pl
 
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For cross-provider schedules, [run the preview from the checkout](#switching-between-providers).
+From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.2.0` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.1.0 opencode.jsonc 2026-12-18T09:45:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.0 opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
 ```text
@@ -113,7 +113,7 @@ Set `options.crossProvider` to `true` to switch a pinned session between provide
 
 1. Connect both providers in OpenCode.
 2. Copy the plugin entry from the [cross-provider example](examples/cross-provider.jsonc) into the `plugins` array in `opencode.jsonc`. Replace any existing entry for this plugin.
-3. Set `package` to the path of your local plugin directory and use model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
+3. If you installed the plugin locally, use the path from the [installation instructions](#installing). Choose model IDs from your OpenCode catalogue. If you specify `options.kinds`, include `primary`.
 4. Run `opencode reload` and pin your preferred model in the session. An agent default alone does not trigger provider switching.
 
 The cross-provider example uses the [same weekday windows and manual holiday adjustments](#configuration).
@@ -134,11 +134,11 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 
 **The current model can still incur charges.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns you and keeps the current selection. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
 
-From the plugin directory, preview the start of each window without sending a provider request.
+From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
 ```sh
-npm run preview -- examples/cross-provider.jsonc 2026-12-18T01:00:00Z primary
-npm run preview -- examples/cross-provider.jsonc 2026-12-18T06:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.0 opencode.jsonc 2026-12-18T01:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.0 opencode.jsonc 2026-12-18T06:00:00Z primary
 ```
 
 ## Rules

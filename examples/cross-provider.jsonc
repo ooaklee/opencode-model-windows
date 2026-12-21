@@ -1,8 +1,7 @@
 {
   "plugins": [
     {
-      // This path assumes the plugin directory sits beside opencode.jsonc.
-      "package": "./opencode-model-windows",
+      "package": "@ooaklee/opencode-model-windows@0.2.0",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
