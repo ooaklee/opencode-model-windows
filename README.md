@@ -18,8 +18,6 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-The examples and commands below target **v0.2.2**. If `npm view @ooaklee/opencode-model-windows version` reports an earlier version, use the [Git installation](#using-git) for v0.2.2 features or substitute the published version in the npm commands and configuration.
-
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
