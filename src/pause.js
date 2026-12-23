@@ -51,6 +51,7 @@ async function changePause(ctx, sessionID, pause, now) {
     const end = expiry(pause.spec, now())
     if (end === undefined) return "Invalid pause. Use 30m, 2h or until HH:mm with a future time today in UTC."
     await ctx.storage.set(pauseKey(sessionID), end)
+    pause.onPaused?.()
     return "Routing paused until " + new Date(end).toISOString() + "\n" + selection + "\nPeak rates may apply."
   } catch {
     return "Cannot update the routing pause. Check session status."

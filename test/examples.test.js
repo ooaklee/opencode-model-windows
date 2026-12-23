@@ -96,3 +96,20 @@ test("the ordered fallback example matches the README and previews both choices"
   const output = execFileSync(process.execPath, ["src/preview.js", file, "2027-01-08T08:00:00Z"], { encoding: "utf8" })
   assert.match(output, /availability unverified.*lab\/fast#low, lab\/backup/)
 })
+
+test("the statistics example validates offline and reproduces the README estimate", async () => {
+  const { estimate, formatStatistics } = await import("../src/estimate.js")
+  const file = "examples/statistics.jsonc"
+  const section = readFileSync("README.md", "utf8").split(/^## Local routing statistics$/m)[1].split(/^## /m)[0]
+  const { options } = example(file)
+  const snippet = section.match(/^```json\n([\s\S]*?)\n```/m)[1]
+  assert.deepEqual(JSON.parse(snippet).statistics, options.statistics)
+  const { statistics } = createRouter(options)
+  const tokens = { input: 1000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+  const record = {
+    preferred: "lab/primary", serving: "lab/backup", source: statistics.source, currency: statistics.currency,
+    ...estimate(statistics, parseRef("lab/primary"), parseRef("lab/backup"), tokens),
+  }
+  assert.equal(section.match(/^```text\n([\s\S]*?)\n```/m)[1], formatStatistics([record], "today"))
+  execFileSync(process.execPath, ["src/preview.js", "--check", file])
+})

@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Statistics](#local-routing-statistics) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -216,6 +216,64 @@ Next change: 2027-01-08T10:00:00.000Z -> lab/fast
 - **Last confirmed** comes from the latest successful assistant step in the available session context. A queued prompt, failed switch or unfinished response is never confirmation. Missing evidence, for example after compaction, appears as `unknown`.
 - **Predicted** estimates the next eligible primary request using the current schedule and catalogue. An unpinned session shows `unknown`. The dialogue can explain an unavailable model, a pending restoration or a recent skipped switch. Skip reasons are temporary and disappear on reload.
 - **Next change** follows the preferred model’s schedule up to eight days ahead, just like the offline preview. It shows a scheduled change in UTC. An unavailable target can change the actual route. No request runs at that instant. Provider switches wait for the next eligible prompt.
+
+## Local routing statistics
+
+**Collection is off by default.** To try this feature with the [Git installation](#using-git), add the following `statistics` object to the plugin’s `options` in `opencode.jsonc` and run `opencode reload`. The [complete example](examples/statistics.jsonc) uses illustrative prices. Replace them with your own rates, or omit `rates` to count substitutions without estimating costs.
+
+```json
+{
+  "statistics": {
+    "enabled": true,
+    "currency": "USD",
+    "source": "Example rates",
+    "rates": {
+      "lab/primary": { "input": 2, "output": 4 },
+      "lab/backup": { "input": 1, "output": 3 }
+    }
+  }
+}
+```
+
+Open a session in the OpenCode terminal and use the `/model-windows` slash menu.
+
+| Command | Result |
+| --- | --- |
+| `/model-windows stats` | Show the last seven UTC calendar days, including today. |
+| `/model-windows stats today` | Show completions since midnight UTC. |
+| `/model-windows stats 7d`, `30d` or `all` | Choose seven days, 30 days or all saved records. |
+| `/model-windows stats clear` | Confirm deletion across all sessions at this location. Routing, pauses and pins stay intact. |
+
+A substitution counts when a **primary assistant step** starts on the model selected by the plugin and OpenCode confirms successful completion. A prompt with tool calls may involve several steps. Failed, interrupted or unattributed steps, previews, manual selections and auxiliary requests don’t count. A provider switch alone doesn’t count either. If the plugin misses the start or finish during a restart, it cannot reconstruct that step.
+
+Pausing routing keeps the current model. A step already dispatched can still count when it finishes. Later steps that simply keep the paused selection don’t count as new substitutions.
+
+### Reading an estimate
+
+Prices are per million tokens. Use exact `provider/model` keys without variants. The report identifies variants, but uses the model’s rates for all variants. The currency defaults to `USD`. Give `source` a short, non-sensitive label identifying your tariff. Change the label when prices change to keep the two periods separate. Records keep their original estimates.
+
+For example, 1,000 uncached input tokens and no other usage at the rates above produce this report.
+
+```text
+Confirmed substitutions: 1 (today, UTC)
+Coverage: 1/1 · Missing usage: 0 · Missing prices: 0
+
+Rates: USD · Example rates
+Total: 1/1 covered · Estimated savings: USD 0.001
+lab/primary -> lab/backup: 1/1 covered · Estimated savings: USD 0.001
+
+Estimates assume both models use the same tokens. Output length, caching and agreed rates can change the bill.
+```
+
+Reversing those rates shows an estimated extra cost of USD 0.001. The estimate applies both sets of rates to the serving model’s observed usage. It cannot predict how many tokens the preferred model would have used. The plugin uses your configured prices and does not fetch provider tariffs or invoices.
+
+Supply a rate for each category with non-zero usage on **both** models. The categories are `input` (uncached), `output` (visible), `reasoning`, `cacheRead` and `cacheWrite`. Use zero only for a free category. Missing prices and incomplete or all-zero usage count separately and are excluded from the estimate. The plugin can only see the usage OpenCode reports. Each currency and rate source has its own total.
+
+### Privacy and retention
+
+Set `statistics.enabled` to `false` and reload to stop collection. You can still view or clear previous records. The plugin stores one record per confirmed substitution in OpenCode’s local database until you clear it. Records contain the UTC day, model pair, currency, source label and estimated difference or reason an estimate is missing. Hashed location and completion identifiers isolate directories and workspaces and prevent duplicate counts across restarts. Hashes do not encrypt these records. Anyone with database access could see model names and activity dates.
+
+Statistics store no prompts, responses, credentials or raw token counts and send no telemetry. Reading or clearing statistics sends no model request. Storage failures can leave gaps in the report without interrupting routing.
 
 ## Pause routing for one session
 

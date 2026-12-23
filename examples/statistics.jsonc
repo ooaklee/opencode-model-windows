@@ -1,0 +1,25 @@
+{
+  "plugins": [
+    {
+      "package": "./opencode-model-windows",
+      "options": {
+        "models": {
+          "lab/primary": {
+            "timezone": "UTC",
+            "windows": [{ "start": "06:00", "end": "10:00" }],
+            "fallback": "lab/backup"
+          }
+        },
+        "statistics": {
+          "enabled": true,
+          "currency": "USD",
+          "source": "Example rates",
+          "rates": {
+            "lab/primary": { "input": 2, "output": 4 },
+            "lab/backup": { "input": 1, "output": 3 }
+          }
+        }
+      }
+    }
+  ]
+}

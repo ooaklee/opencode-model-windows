@@ -1,24 +1,11 @@
+import { key, label, parseRef } from "./model.js"
+import { compileStatistics } from "./estimate.js"
 import { compileSchedule, fields } from "./schedule.js"
+
+export { key, label, parseRef, sameModel } from "./model.js"
 
 const kinds = ["primary", "compaction", "title", "generate"]
 const limit = 3
-
-export function parseRef(value) {
-  if (typeof value !== "string" || !/^[^/#\s]+(?:\/[^/#\s]+)+(?:#[^/#\s]+)?$/u.test(value)) {
-    throw new Error("Expected provider/model or provider/model#variant")
-  }
-  const [path, variant] = value.split("#")
-  const slash = path.indexOf("/")
-  return { providerID: path.slice(0, slash), id: path.slice(slash + 1), ...(variant && { variant }) }
-}
-
-export const key = ref => ref.providerID + "/" + ref.id
-export const label = ref => key(ref) + (ref.variant ? "#" + ref.variant : "")
-
-export function sameModel(a, b) {
-  return a && b && a.providerID === b.providerID && a.id === b.id &&
-    (a.variant ?? "default") === (b.variant ?? "default")
-}
 
 function compileSchedules(schedules = {}) {
   if (!schedules || typeof schedules !== "object" || Array.isArray(schedules)) {
@@ -50,7 +37,8 @@ function availabilityFor(rule, schedules) {
 }
 
 export function createRouter(options) {
-  fields(options, ["models", "schedules", "kinds", "debug", "crossProvider"], "options")
+  fields(options, ["models", "schedules", "kinds", "debug", "crossProvider", "statistics"], "options")
+  const statistics = compileStatistics(options.statistics)
   const { models = {}, kinds: enabled = ["primary", "compaction"], debug = false, crossProvider = false } = options
   if (typeof debug !== "boolean") throw new Error("debug must be boolean")
   if (typeof crossProvider !== "boolean") throw new Error("crossProvider must be boolean")
@@ -143,5 +131,5 @@ export function createRouter(options) {
       if (future.path.at(-1) !== current) return { at, target: future.target }
     }
   }
-  return { route, candidates, fallbacks, describe, nextChange, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
+  return { route, candidates, fallbacks, describe, nextChange, statistics, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
 }

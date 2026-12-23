@@ -1,6 +1,28 @@
 import { validPauseSpec } from "./pause.js"
 import { label } from "./router.js"
-import { statusRpc } from "./rpc.js"
+import { statsPeriods, statusRpc } from "./rpc.js"
+
+function parseCommand(input) {
+  const action = input?.trim() || "status"
+  if (action === "status" || action === "resume") return { action }
+  if (action === "stats clear") return { action: "clearStats" }
+  if (action === "stats") return { action, period: "7d" }
+  if (action.startsWith("stats ")) {
+    const period = action.slice(6)
+    if (statsPeriods.includes(period)) return { action: "stats", period }
+  }
+  if (action.startsWith("pause ")) {
+    const spec = action.slice(6)
+    if (validPauseSpec(spec)) return { action: "pause", spec }
+  }
+}
+
+function failureMessage(action) {
+  if (action === "stats") return "Routing statistics are unavailable. Check that the server plugin is running."
+  if (action === "clearStats") return "Could not confirm the change. Check /model-windows stats all."
+  if (action === "status") return "Routing status is unavailable. Check that the server plugin is running."
+  return "Could not confirm the change. Check /model-windows status."
+}
 
 export default {
   id: statusRpc.id,
@@ -15,30 +37,45 @@ export default {
 
     async function run(input) {
       const request = ++latest
-      const action = input?.trim() || "status"
-      const spec = action.startsWith("pause ") ? action.slice(6) : undefined
-      if (action !== "status" && action !== "resume" && !validPauseSpec(spec)) {
+      const command = parseCommand(input)
+      if (!command) {
         ctx.ui.toast.show({
           variant: "warning",
-          message: "Use /model-windows status, pause 30m, pause 2h, pause until 10:00 (UTC) or resume.",
+          message: "Use /model-windows status, pause 30m, pause 2h, pause until 10:00 (UTC), resume, " +
+            "stats [" + statsPeriods.join("|") + "] or stats clear.",
         })
         return
       }
+      const { action, spec, period } = command
       const sessionID = currentSession()
       const session = sessionID && ctx.data.session.get(sessionID)
-      const directory = session?.location?.directory
+      const { directory, workspaceID } = session?.location ?? {}
       if (!directory) {
         ctx.ui.toast.show({ variant: "warning", message: "Open a session first." })
         return
       }
 
       // A confirmation or server reply may outlive this tab or command.
-      const active = () => request === latest && currentSession() === sessionID &&
-        ctx.data.session.get(sessionID)?.location?.directory === directory
-      const options = { location: { directory } }
+      const active = () => {
+        if (request !== latest || currentSession() !== sessionID) return false
+        const location = ctx.data.session.get(sessionID)?.location
+        return location?.directory === directory && location.workspaceID === workspaceID
+      }
+      const options = { location: workspaceID ? { directory, workspaceID } : { directory } }
       let message
       try {
-        if (spec) {
+        if (action === "stats") {
+          message = await rpc.stats({ sessionID, period }, options)
+        } else if (action === "clearStats") {
+          const confirmed = await ctx.ui.dialog.confirm({
+            title: "Clear all routing statistics?",
+            message: "This permanently deletes all statistics stored by this plugin across all sessions " +
+              "at this OpenCode location. Routing is unchanged.",
+            label: { confirm: "Clear statistics", cancel: "Cancel" },
+          })
+          if (confirmed !== true || !active()) return
+          message = await rpc.clearStats({ sessionID }, options)
+        } else if (action === "pause") {
           const when = spec.startsWith("until ") ? spec + " UTC today" : "for " + spec
           const selected = session.model && label(session.model)
           const confirmed = await ctx.ui.dialog.confirm({
@@ -58,9 +95,7 @@ export default {
           message = await rpc[action]({ sessionID }, options)
         }
       } catch {
-        message = action === "status"
-          ? "Routing status is unavailable. Check that the server plugin is running."
-          : "Could not confirm the change. Check /model-windows status."
+        message = failureMessage(action)
       }
       if (!active()) return
       await ctx.ui.dialog.alert({ title: "Model windows", message })

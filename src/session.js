@@ -69,7 +69,7 @@ export async function installSessionSwitcher(ctx, router, { now, note, pauses, p
     const { route, problem, local, catalogue } = await planSession(ctx, router, date, current, preferred, { prompt: true })
     function remember(model, choice) {
       const eligible = choice && localEligibility(router, model, catalogue)
-      pending.set(sessionID, { model, eligible })
+      pending.set(sessionID, { model, eligible, preferred: choice?.crossesProvider ? preferred : undefined })
       if (pending.size > 100) pending.delete(pending.keys().next().value)
     }
     if (problem) {

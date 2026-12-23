@@ -27,6 +27,13 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
   `)
   const options = {
     crossProvider: true,
+    statistics: {
+      enabled: true, source: 'Smoke rates',
+      rates: {
+        'lab/primary': { input: 2, output: 1 },
+        'other/backup': { input: 1, output: 1 },
+      },
+    },
     schedules: { peak: { timezone: 'UTC', mode: 'block', windows: [{ start: '06:00', end: '10:00' }] } },
     models: {
       'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' },
@@ -60,13 +67,27 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     }
 
     async function command(session, method, spec, selection) {
-      const input = { sessionID: session.slice('session/'.length), spec, selection }
+      const input = { sessionID: session.slice('session/'.length), spec, selection, period: method === 'stats' ? 'all' : undefined }
       const report = await api('rpc/opencode-model-windows/' + method + '?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
       assert.doesNotMatch(report, /smoke-turn-|offline-smoke-|smoke-response-/)
       assert.deepEqual(requestLog.slice(offset), expected)
       return report
     }
     return { api, pin, command }
+  }
+
+  async function waitForStatus(command, session) {
+    // The catalogue can be ready before OpenCode registers plugin RPCs.
+    // Probe with read-only status, never retry a mutation.
+    const limit = Date.now() + 10_000
+    for (;;) {
+      try {
+        return await command(session, 'status')
+      } catch (error) {
+        if (!error.message.includes('rpc.unavailable') || Date.now() >= limit) throw error
+        await delay(100, undefined, { signal })
+      }
+    }
   }
 
   // Only durable storage survives this server restart.
@@ -76,18 +97,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     // Load the location's plugins before the first command on a fresh server.
     await api('model?location[directory]=' + encodeURIComponent(cwd))
     const session = await pin(local)
-    // The catalogue can be ready before OpenCode registers plugin RPCs.
-    // Probe with read-only status, never retry a mutation.
-    const limit = Date.now() + 10_000
-    for (;;) {
-      try {
-        assert.match(await command(session, 'status'), /Selection: lab\/unrelated#high/)
-        break
-      } catch (error) {
-        if (!error.message.includes('rpc.unavailable') || Date.now() >= limit) throw error
-        await delay(100, undefined, { signal })
-      }
-    }
+    assert.match(await waitForStatus(command, session), /Selection: lab\/unrelated#high/)
     assert.match(await command(session, 'pause', 'until 08:30', 'lab/unrelated#high'), /2026-12-18T08:30:00/)
     return session
   })
@@ -145,6 +155,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     const replies = (await api(session + '/message')).filter(message => message.type === 'assistant')
     assert.deepEqual(replies.map(message => message.finish), ['stop', 'stop'])
     console.log('PASS: 05:59:59 response and queued 06:00 prompt → lab/primary#high')
+    assert.match(await command(session, 'stats'), /Confirmed substitutions: 0 /)
     const queuedReport = await status()
     assert.match(queuedReport, /Last confirmed: lab\/primary#high/)
     assert.match(queuedReport, /Predicted: other\/backup#low/)
@@ -153,6 +164,11 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await check(session, fallback)
     console.log('PASS: next eligible prompt at 06:00 → other/backup#low')
 
+    const crossReport = await command(session, 'stats')
+    assert.match(crossReport, /Confirmed substitutions: 1 /)
+    assert.match(crossReport, /lab\/primary#high -> other\/backup#low/)
+    assert.match(crossReport, /Estimated savings: USD 0\.00001\b/)
+
     await at('08:00:00')
     assert.match(await command(paused, 'status'), /2026-12-18T08:30:00/)
     await prompt(paused, local)
@@ -160,6 +176,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await at('08:30:00')
     await prompt(paused, { providerID: 'lab', id: 'backup' })
     await check(paused, local)
+    const localReport = await command(paused, 'stats')
+    assert.match(localReport, /Confirmed substitutions: 2 /)
+    assert.match(localReport, /lab\/unrelated#high -> lab\/backup/)
+    assert.match(localReport, /Missing prices: 1/)
     console.log('PASS: same-provider pause survives restart and expires at 08:30 without changing the pin')
 
     assert.match(await command(session, 'pause', 'until 10:30', 'lab/primary#high'), /Selection changed/)
@@ -193,6 +213,15 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await prompt(reselected, fallback)
     await check(reselected, fallback)
     console.log('PASS: 10:00 → other/backup#low (manual reselection preserved)')
+  })
+  await withServer(server, async (...args) => {
+    const { api, command } = client(...args)
+    await api('model?location[directory]=' + encodeURIComponent(cwd))
+    await waitForStatus(command, paused)
+    assert.match(await command(paused, 'stats'), /Confirmed substitutions: 4 /)
+    assert.match(await command(paused, 'clearStats'), /cleared/)
+    assert.match(await command(paused, 'stats'), /Confirmed substitutions: 0 /)
+    console.log('PASS: routing statistics survive a restart and clear without sending prompts')
   })
   assert.deepEqual(requestLog.slice(offset), expected, 'Unexpected provider traffic during the server lifetime')
 }

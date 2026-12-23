@@ -1,4 +1,4 @@
-// The terminal sends only the active session ID and, for a pause, its time specification and confirmed selection.
+// Limit each command to the active session ID and its validated arguments.
 function method(properties) {
   return {
     input: {
@@ -13,12 +13,16 @@ function method(properties) {
 
 const sessionID = { type: "string" }
 
+export const statsPeriods = ["today", "7d", "30d", "all"]
+
 export const statusRpc = {
   id: "opencode-model-windows",
   methods: {
     status: method({ sessionID }),
     pause: method({ sessionID, spec: { type: "string" }, selection: { type: "string" } }),
     resume: method({ sessionID }),
+    stats: method({ sessionID, period: { type: "string", enum: statsPeriods } }),
+    clearStats: method({ sessionID }),
   },
   events: {},
 }

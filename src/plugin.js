@@ -3,6 +3,7 @@ import { pauseControl } from "./pause.js"
 import { installSessionSwitcher, sessionQueue } from "./session.js"
 import { chooseRoute, readCatalogue } from "./catalogue.js"
 import { readStatus } from "./status.js"
+import { statistics } from "./statistics.js"
 import { statusRpc } from "./rpc.js"
 
 const id = "opencode-model-windows"
@@ -35,17 +36,25 @@ async function setup(ctx, now) {
   const mutations = sessionQueue()
   const pauses = pauseControl(ctx, now, note, mutations)
 
+  const usage = statistics(ctx, router.statistics, now)
+
   async function resolve(event) {
     const sessionID = event.kind === "primary" ? event.sessionID : undefined
     const date = now()
     const decision = pending.get(sessionID)
     pending.delete(sessionID)
     const matching = decision && sameModel(decision.model, event.model)
-    if (matching && !decision.eligible) return
+    const original = event.model
+    await routeRequest(event, sessionID, date, matching ? decision : undefined)
+    usage.resolved(event, original, matching ? decision.preferred : undefined)
+  }
+
+  async function routeRequest(event, sessionID, date, decision) {
+    if (decision && !decision.eligible) return
     const candidates = [...router.candidates(event.model, date, event.kind)].filter(r => !r.crossesProvider)
     if (!candidates.length || await pauses.active(event.sessionID)) return
     let route
-    if (matching) {
+    if (decision) {
       route = candidates.find(r => decision.eligible.has(label(r.target)))
       if (!route) return warn(sessionID, "No available fallback model or variant")
     } else {
@@ -62,7 +71,7 @@ async function setup(ctx, now) {
     })
   }
 
-  const cleanups = []
+  const cleanups = [usage.dispose]
   const dispose = async () => {
     await Promise.all(cleanups.map(stop => stop()))
     await mutations.drain()
@@ -70,8 +79,19 @@ async function setup(ctx, now) {
   try {
     if (ctx.rpc?.register) {
       const registration = await ctx.rpc.register(statusRpc, {
+        stats: usage.stats,
+        clearStats: usage.clearStats,
         pause({ sessionID, spec, selection }) {
-          return pauses.change(sessionID, { spec, selection })
+          return pauses.change(sessionID, {
+            spec, selection,
+            onPaused() {
+              // The user has opted to hold this model. A switch can already
+              // be waiting for the first primary step to resolve.
+              const decision = pending.get(sessionID)
+              if (decision) delete decision.preferred
+              usage.releasePin(sessionID)
+            },
+          })
         },
         resume({ sessionID }) {
           return pauses.change(sessionID)
