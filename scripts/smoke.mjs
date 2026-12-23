@@ -7,20 +7,14 @@ import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { deadline, killGroup } from './smoke-server.mjs'
+import { continuousSession } from './smoke-session.mjs'
 
 const project = process.env.PLUGIN_DIR ? resolve(process.env.PLUGIN_DIR) : fileURLToPath(new URL('..', import.meta.url))
 const expectedVersion = process.env.OPENCODE_VERSION ?? '2.2.7'
 const requestLog = []
 const sockets = new Set()
 const interrupted = new AbortController()
-
-function deadline(promise, ms, message) {
-  let timer
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms) }),
-  ]).finally(() => clearTimeout(timer))
-}
 
 async function findBinary() {
   if (process.env.OPENCODE_BIN) return realpath(resolve(process.env.OPENCODE_BIN))
@@ -53,15 +47,6 @@ async function assertNoManagedConfig() {
       throw new Error(`Cannot establish configuration isolation at ${path}: ${error.message}`)
     }
     throw new Error(`Refusing to run with a host OpenCode managed configuration path present: ${path}`)
-  }
-}
-
-function killGroup(child) {
-  if (!child.pid) return
-  try {
-    process.kill(-child.pid, 'SIGKILL')
-  } catch (error) {
-    if (error.code !== 'ESRCH') throw error
   }
 }
 
@@ -105,14 +90,17 @@ function completion(model) {
     id: 'chatcmpl-smoke', object: 'chat.completion.chunk', created: 1, model, choices, usage,
   })}\n\n`
   const choice = (delta, finish_reason = null) => ({ index: 0, delta, finish_reason })
-  return chunk([choice({ role: 'assistant' })])
-    + chunk([choice({ content: reply(model) })])
-    + chunk([choice({}, 'stop')], { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 })
-    + 'data: [DONE]\n\n'
+  return {
+    start: chunk([choice({ role: 'assistant' })]),
+    end: chunk([choice({ content: reply(model) })])
+      + chunk([choice({}, 'stop')], { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 })
+      + 'data: [DONE]\n\n',
+  }
 }
 
 function createProvider(provider, models) {
   const apiKey = `offline-smoke-${provider}`
+  let hold
   const mock = createServer({ requestTimeout: 5_000 }, async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
       requestLog.push({ rejected: `${req.method} ${req.url}` })
@@ -125,14 +113,25 @@ function createProvider(provider, models) {
         body += chunk
         if (body.length > 1_000_000) throw new Error('request too large')
       }
-      const { model, stream } = JSON.parse(body)
+      const { model, stream, messages } = JSON.parse(body)
+      const text = messages.findLast(m => m.role === 'user')?.content
+      const marker = JSON.stringify(text)?.match(/smoke-turn-\d+/)?.[0]
       const authenticated = req.headers.authorization === `Bearer ${apiKey}`
-      requestLog.push({ provider, model, stream, authenticated, variant: req.headers['x-smoke-variant'] })
+      requestLog.push({ provider, model, stream, authenticated, ...(marker && { marker }), variant: req.headers['x-smoke-variant'] })
       if (!authenticated || !models.includes(model) || stream !== true) {
         res.writeHead(400).end('Expected a streaming request for a configured lab model')
         return
       }
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(completion(model))
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const response = completion(model)
+      res.write(response.start)
+      if (hold) {
+        const gate = hold
+        hold = undefined
+        gate.started.resolve(res)
+        await gate.release.promise
+      }
+      res.end(response.end)
     } catch (error) {
       requestLog.push({ rejected: error.message })
       res.writeHead(400).end('Invalid mock request')
@@ -148,6 +147,10 @@ function createProvider(provider, models) {
   })
   return {
     mock,
+    holdNext() {
+      hold = { started: Promise.withResolvers(), release: Promise.withResolvers() }
+      return { started: hold.started.promise, release: hold.release.resolve }
+    },
     async start() {
       mock.listen(0, '127.0.0.1')
       await deadline(once(mock, 'listening'), 3_000, 'Local provider did not start')
@@ -170,7 +173,7 @@ async function smoke() {
   await assertNoManagedConfig()
   const binary = await findBinary()
   const lab = createProvider('lab', ['primary', 'backup', 'unrelated'])
-  const other = createProvider('other', ['secondary'])
+  const other = createProvider('other', ['secondary', 'backup'])
   const root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-model-windows-smoke-')))
   try {
     const paths = Object.fromEntries(['home', 'work', 'config', 'cache', 'data', 'state', 'runtime', 'tmp']
@@ -279,6 +282,12 @@ async function smoke() {
     await prompt([...session, '--model', 'other/secondary#manual'], 'other', 'secondary', 'manual')
     rule.mode = 'allow'
     await prompt(session, 'other', 'secondary', 'manual')
+
+    config.providers.lab.models.primary.variants = [variant('high')]
+    config.providers.other.models.backup.variants = [variant('low'), variant('manual')]
+    await continuousSession({
+      binary, cwd: paths.work, env, signal: interrupted.signal, project, root, config, lab, requestLog,
+    })
   } finally {
     try {
       for (const socket of sockets) socket.destroy()
