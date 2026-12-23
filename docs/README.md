@@ -18,7 +18,9 @@ The walkthrough replays a session captured in OpenCode 2.2.7 with sample models.
 
 **[Pick the first available fallback](../README.md#choose-an-ordered-fallback)**
 
-At 08:32 the same ordered list produces three predictions as the sample catalogue changes. Disable the first choice to use the second. Disable both to keep the selected model.
+This demo uses the [ordered fallback example](../examples/ordered-fallbacks.jsonc) with a simulated catalogue at 08:32. Disabling the first choice moves the prediction to the second. Disabling both keeps the selected model.
+
+In OpenCode, `/model-windows status` checks your session’s catalogue. The offline preview lists the configured choices without checking their availability.
 
 <details>
 <summary>Watch the catalogue change</summary>
@@ -31,12 +33,22 @@ At 08:32 the same ordered list produces three predictions as the sample catalogu
 
 **[Share a schedule](../README.md#share-a-named-schedule) and [exclude a date](../README.md#skip-public-holidays-and-other-dates)**
 
-Both models use the `peak` schedule. Add `"excludeDates": ["2027-01-01"]` to that schedule to skip both windows on the first Friday of January. The following Friday uses the usual fallbacks.
+Both models keep their usual selections on 1 January, an excluded Friday. At the same time on 8 January, both use their scheduled fallbacks.
 
 <details>
 <summary>Compare the two Fridays</summary>
 
 ![The configuration check counts two rules and two windows. At 08:32 on 1 January both models stay selected. On 8 January both use fallbacks.](shared-schedule.gif)
+
+To reproduce the demo from a Git checkout, save a copy of [the named schedule example](../examples/named-schedules.jsonc) as `demo.jsonc` in the repository root. In `plugins[0].options.schedules.peak`, insert `"excludeDates": ["2027-01-01"],` just above `"windows"`.
+
+```sh
+node src/preview.js --check demo.jsonc
+node src/preview.js demo.jsonc 2027-01-01T08:32Z
+node src/preview.js demo.jsonc 2027-01-08T08:32Z
+```
+
+The first command validates the configuration. Compare the two previews to see the effect of the exclusion.
 
 </details>
 
@@ -52,6 +64,8 @@ The preview rejects 30 February. Correcting the date to Friday 27 February 2026 
 ![The invalid calendar date error disappears after the correction and the preview predicts GLM 5.3.](calendar-check.gif)
 
 </details>
+
+This release also made provider switching safer. If OpenCode cannot save the preferred model and variant for restoration, the plugin keeps the current selection.
 
 ## v0.2.1
 
