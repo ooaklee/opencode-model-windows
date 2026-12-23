@@ -279,6 +279,18 @@ test("a pause during a same-provider lookup cancels the substitution", async t =
   assert.deepEqual(await f.resolve(), primary)
 })
 
+test("a pause during a cross-provider catalogue lookup leaves no pending restoration", async t => {
+  const f = await fixture(t, other)
+  const list = f.catalogue.list
+  t.mock.method(f.catalogue, "list", async () => {
+    assert.match(await f.pause("30m"), /08:30:00/)
+    return list()
+  })
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, primary)
+  assert.equal(await f.storage.get("session:one"), undefined)
+})
+
 test("a pause rejects a stale confirmation after an already dispatched switch", async t => {
   const f = await fixture(t, other)
   const started = Promise.withResolvers()
@@ -329,9 +341,33 @@ test("a late pause write cannot overwrite a subsequent resume", async t => {
   assert.deepEqual(await f.resolve(), backup)
 })
 
+test("deleting a session during a switch drains the queued pause and clears both records", async t => {
+  const f = await fixture(t, other)
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  t.mock.method(f.session, "switchModel", async () => {
+    started.resolve()
+    await finish.promise
+    throw new Error("Session deleted")
+  })
+  t.mock.method(console, "warn", () => {})
+  const switching = f.prompt()
+  await started.promise
+  const pause = f.pause("30m")
+  delete f.sessions.one
+  f.events.emit("event", { type: "session.deleted", data: { sessionID: "one" } })
+  finish.resolve()
+  await switching
+  assert.match(await pause, /session unavailable/i)
+  await f.restart()
+  assert.equal(await f.storage.get("session:one"), undefined)
+  assert.equal(await f.storage.get("pause:one"), undefined)
+})
+
 test("deleting a session clears its pause even without cross-provider routing", async t => {
   const f = await fixture(t)
   await f.pause("30m")
+  assert.deepEqual(await f.resolve(), primary)
   f.events.emit("event", { type: "session.deleted", data: { sessionID: "one" } })
   await new Promise(resolve => setImmediate(resolve))
   await f.restart()
