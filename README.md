@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -18,7 +18,7 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use session status, named schedules and date exclusions.
+These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use configuration checks, session status, named schedules and date exclusions.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
@@ -122,7 +122,7 @@ npm ci --ignore-scripts
 cd ..
 ```
 
-Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file.
+Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.3.0` with `node ./opencode-model-windows/src/preview.js`.
 
 <details>
 <summary>Using the original GitHub release archive</summary>
@@ -138,9 +138,48 @@ This archive predates the npm scope and supports same-provider schedules only. S
 
 </details>
 
+## Check your configuration
+
+Run `--check` before reloading OpenCode or in CI. It validates all plugin rules without a timestamp. Once installed, the check runs offline, leaves your session unchanged and sends no inference requests.
+
+```sh
+npx --yes @ooaklee/opencode-model-windows@0.3.0 --check opencode.jsonc
+```
+
+The summary counts model rules and windows. Each named schedule’s windows count once, even if several models share it. The check warns if there are no rules, if `kinds` is empty or if a cross-provider rule cannot run because `primary` is missing. By default it reports that the catalogue was not checked.
+
+### Check against a local catalogue
+
+To verify every source and fallback, even outside its windows, pass a JSON snapshot with `--catalogue`. You can prepare it by hand or export it from a running OpenCode server. In the project directory, use `opencode models` to load the catalogue first. Then use `jq` to save only model IDs, availability and variant IDs.
+
+```sh
+opencode models > /dev/null
+opencode api model.list --param "location[directory]=$PWD" | \
+  jq -e '.data | map({providerID, id, enabled, variants: [.variants[] | {id}]})' > models.json
+```
+
+Run the check locally or use the saved file in CI. The check itself never contacts OpenCode.
+
+```sh
+npx --yes @ooaklee/opencode-model-windows@0.3.0 --check opencode.jsonc --catalogue models.json
+```
+
+For example, this `models.json` supports a rule from `lab/primary` to `lab/backup#fast`.
+
+```json
+[
+  { "providerID": "lab", "id": "primary" },
+  { "providerID": "lab", "id": "backup", "enabled": true, "variants": [{ "id": "fast" }] }
+]
+```
+
+Only `providerID` and `id` are required for each model. OpenCode may omit disabled models from its export. The check reports omitted models as missing and models with `enabled: false` as disabled. It ignores extra fields. A fallback with `#default` needs no entry in `variants`. A catalogue match cannot guarantee authentication, quota or future availability.
+
+The command exits with **0** on success, including warnings, or **1** on error. It reports an unreadable or malformed catalogue separately from invalid configuration, missing or disabled models and unsupported variants.
+
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.3.0` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
+From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning.
 
 ```sh
 npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T09:45:00Z primary
@@ -284,7 +323,7 @@ npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T06:00:
 - With `options.crossProvider` omitted or false, both references must have the same provider ID. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
 - `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule needs a `fallback` and either a non-empty `windows` array or a named `schedule`.
 - Times are local HH:mm in an IANA time zone (default UTC). The start is inclusive, the end exclusive. Equal endpoints mean the entire local day. A Friday 22:00–04:00 window includes early Saturday. Omit days for every day. Repeated local minutes during a DST change match twice and skipped minutes never match.
-- Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows or time zones, cycles and excessively long chains cause setup to fail. Validate with the preview before enabling.
+- Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows or time zones, cycles and excessively long chains cause setup to fail. [Check your configuration](#check-your-configuration) before enabling routing.
 - `options.kinds` defaults to `["primary", "compaction"]`. You can include `"title"` and `"generate"` or use an empty array to disable all routing. Set `options.debug` to true to log substitutions.
 - **The original model can still incur charges.** If the plugin cannot read the model catalogue or the chosen fallback model or variant is unavailable, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
 
@@ -297,7 +336,7 @@ npm test
 npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
-The server plugin has no runtime dependencies. Only the preview CLI uses `jsonc-parser`. Use `npm pack` to create a local installable archive.
+The server plugin has no runtime dependencies. The CLI uses `jsonc-parser` for validation and previews. Use `npm pack` to create a local installable archive.
 
 This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712) using the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve).
 

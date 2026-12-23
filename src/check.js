@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs"
+import { modelProblem } from "./catalogue.js"
+import { parseRef } from "./router.js"
+
+const validID = id => typeof id === "string" && id.trim().length > 0
+
+function validModel(model) {
+  if (!validID(model?.id) || !validID(model.providerID)) return false
+  if (model.enabled !== undefined && typeof model.enabled !== "boolean") return false
+  const { variants } = model
+  return variants === undefined || (Array.isArray(variants) && variants.every(v => validID(v?.id)))
+}
+
+function readCatalogue(file) {
+  let models
+  try {
+    models = JSON.parse(readFileSync(file, "utf8"))
+  } catch {
+    // JSON.parse can include provider settings or credentials in its error.
+    throw new Error("Cannot read model catalogue. Check the file path and JSON syntax.")
+  }
+  if (!Array.isArray(models)) throw new Error("Cannot read model catalogue. Expected a JSON array.")
+  const seen = new Set()
+  for (const model of models) {
+    if (!validModel(model)) throw new Error("Cannot read model catalogue. Invalid model entry.")
+    const key = JSON.stringify([model.providerID, model.id])
+    if (seen.has(key)) throw new Error("Cannot read model catalogue. Duplicate model entry.")
+    seen.add(key)
+  }
+  return models
+}
+
+const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s")
+
+// The same parser and router as the positional preview have already validated the rules.
+export function check(router, options, file) {
+  const { models = {}, schedules = {} } = options
+  const definitions = [...Object.values(schedules), ...Object.values(models)]
+  const windows = definitions.reduce((sum, rule) => sum + (rule.windows?.length ?? 0), 0)
+  console.log(`Routing configuration: ${count(router.sources.length, "rule")}, ${count(windows, "window")}.`)
+  if (!router.sources.length || !router.kinds.length) {
+    console.warn("Routing disabled: no model rules or no enabled request kinds.")
+  } else if (!router.kinds.includes("primary") && router.sources.some(name =>
+    parseRef(name).providerID !== parseRef(models[name].fallback).providerID)) {
+    console.warn("Cross-provider routing disabled: include primary in kinds to switch providers.")
+  }
+  if (!file) {
+    console.log("Catalogue not checked.")
+    return
+  }
+
+  // Check every edge, even when today's schedule would never select it.
+  const catalogue = readCatalogue(file)
+  const refs = new Set(router.sources)
+  for (const rule of Object.values(models)) refs.add(rule.fallback)
+  const problems = []
+  for (const ref of refs) {
+    const problem = modelProblem(catalogue, parseRef(ref))
+    if (problem) problems.push(problem + ": " + ref)
+  }
+  if (problems.length) throw new Error(problems.join("\n"))
+  console.log(`Catalogue checked: ${count(refs.size, "model reference")}.`)
+}
