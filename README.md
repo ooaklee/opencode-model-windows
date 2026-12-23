@@ -18,6 +18,8 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
+The examples and commands below target **v0.2.2**. If `npm view @ooaklee/opencode-model-windows version` reports an earlier version, use the [Git installation](#using-git) for v0.2.2 features or substitute the published version in the npm commands and configuration.
+
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
@@ -36,7 +38,7 @@ Both model IDs start with `omni-route/`. The plugin chooses a model for each req
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.2.1",
+      "package": "@ooaklee/opencode-model-windows@0.2.2",
       "options": {
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
@@ -74,7 +76,7 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.2.1",
+      "package": "@ooaklee/opencode-model-windows@0.2.2",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
@@ -104,7 +106,7 @@ Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent defau
 If you prefer to manage the dependency yourself, run this command in the directory containing `opencode.jsonc`.
 
 ```sh
-npm install @ooaklee/opencode-model-windows@0.2.1
+npm install @ooaklee/opencode-model-windows@0.2.2
 ```
 
 In [either configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
@@ -138,10 +140,10 @@ This archive predates the npm scope and supports same-provider schedules only. S
 
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.2.1` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
+From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.2.2` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.2.1 opencode.jsonc 2026-12-18T09:45:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
 ```text
@@ -177,8 +179,8 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.2.1 opencode.jsonc 2026-12-18T01:00:00Z primary
-npx --yes @ooaklee/opencode-model-windows@0.2.1 opencode.jsonc 2026-12-18T06:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T01:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T06:00:00Z primary
 ```
 
 ## Rules

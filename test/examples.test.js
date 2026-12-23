@@ -42,3 +42,15 @@ test("the npm guide matches both bundled configurations and their provider bound
     }
   }
 })
+
+test("the README and bundled examples pin the package version from the manifest", () => {
+  const { name, version } = JSON.parse(readFileSync("package.json", "utf8"))
+  const spec = name + "@" + version
+  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc"]) {
+    assert.equal(example(file).package, spec, file)
+  }
+  const readme = readFileSync("README.md", "utf8")
+  const pins = readme.match(/@ooaklee\/opencode-model-windows@[\w.+-]+/g)
+  assert.ok(pins?.length, "Missing README package pins")
+  for (const pin of pins) assert.equal(pin, spec)
+})
