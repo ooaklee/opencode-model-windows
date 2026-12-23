@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import { getNodeValue, parseTree, printParseErrorCode } from "jsonc-parser"
-import { createRouter, parseRef } from "./router.js"
+import { createRouter, label, parseRef } from "./router.js"
 import { isCalendarDate } from "./schedule.js"
 
 // Match the parser's last-value behaviour outside model and schedule maps.
@@ -76,19 +76,8 @@ function preview(file, at, kind = "primary") {
     const ref = parseRef(name)
     const { path } = router.route(ref, date, kind)
     console.log(path.join(" -> ") + (path.length === 1 ? " (unchanged)" : ""))
-    // Walk real UTC minutes, so local gaps and repeated hours behave exactly like the hook.
-    // This bounded lookahead is used by the offline preview only.
-    const next = new Date(Math.floor(+date / 60000) * 60000)
-    let change
-    for (let i = 0; i < 8 * 1440; i++) {
-      next.setTime(+next + 60000)
-      const future = router.route(ref, next, kind)
-      if (future.path.at(-1) !== path.at(-1)) {
-        change = next.toISOString() + " -> " + future.path.at(-1)
-        break
-      }
-    }
-    console.log("  Next change: " + (change ?? "none in the next 8 days"))
+    const next = router.nextChange(ref, date, kind)
+    console.log("  Next change: " + (next ? next.at.toISOString() + " -> " + label(next.target) : "none in the next 8 days"))
   }
 }
 try {

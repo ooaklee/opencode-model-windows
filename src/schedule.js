@@ -31,10 +31,12 @@ export function compileSchedule(rule) {
     if (!isCalendarDate(date)) throw new Error(`excludeDates[${i}] must be a valid calendar date (YYYY-MM-DD)`)
   }
   const excluded = new Set(excludeDates)
-  const clock = new Intl.DateTimeFormat("en-US", {
+  const formatter = withDate => new Intl.DateTimeFormat("en-US", {
     timeZone: timezone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", weekday: "short",
-    ...(excluded.size && { year: "numeric", month: "2-digit", day: "2-digit", era: "short" }),
+    ...(withDate && { year: "numeric", month: "2-digit", day: "2-digit", era: "short" }),
   })
+  const clock = formatter(excluded.size)
+  let calendar = excluded.size ? clock : undefined
   if (!Array.isArray(windows) || !windows.length) throw new Error("At least one window is required")
   const ranges = windows.map((window, i) => {
     fields(window, ["start", "end", "days"], "window " + i)
@@ -42,23 +44,45 @@ export function compileSchedule(rule) {
     if (!Array.isArray(days) || !days.length || days.some(d => !weekdays.includes(d))) {
       throw new Error("days must contain weekdays from mon through sun")
     }
-    return { start: minute(window.start), end: minute(window.end), days: new Set(days) }
-  })
-  return date => {
-    const parts = Object.fromEntries(clock.formatToParts(date).map(p => [p.type, p.value]))
-    // Exclusions follow the current local date, even in the tail of yesterday's window.
-    if (excluded.size) {
-      const year = parts.era === "BC" ? String(1 - Number(parts.year)) : parts.year
-      if (excluded.has(`${year.padStart(4, "0")}-${parts.month}-${parts.day}`)) return true
+    return {
+      start: minute(window.start), end: minute(window.end), days: new Set(days),
+      label: window.start + "–" + window.end,
     }
+  })
+  function partsAt(date, format) {
+    return Object.fromEntries(format.formatToParts(date).map(p => [p.type, p.value]))
+  }
+  function localDate(parts) {
+    const year = parts.era === "BC" ? String(1 - Number(parts.year)) : parts.year
+    return `${year.padStart(4, "0")}-${parts.month}-${parts.day}`
+  }
+  function matchingWindow(parts) {
     const day = weekdays.indexOf(parts.weekday.toLowerCase())
     const now = (Number(parts.hour) % 24) * 60 + Number(parts.minute)
-    const inside = ranges.some(({ start, end, days }) => {
+    return ranges.find(({ start, end, days }) => {
       if (start === end) return days.has(weekdays[day])
       if (start < end) return days.has(weekdays[day]) && start <= now && now < end
       if (now < end) return days.has(weekdays[(day + 6) % 7])
       return now >= start && days.has(weekdays[day])
     })
+  }
+  function available(date) {
+    const parts = partsAt(date, clock)
+    // Exclusions follow the current local date, even in the tail of yesterday's window.
+    if (excluded.size && excluded.has(localDate(parts))) return true
+    const inside = Boolean(matchingWindow(parts))
     return mode === "allow" ? inside : !inside
   }
+  available.describe = date => {
+    // Only status and rules with exclusions need full calendar fields.
+    calendar ??= formatter(true)
+    const parts = partsAt(date, calendar)
+    const day = localDate(parts)
+    const skip = excluded.has(day)
+    return {
+      timezone, local: `${day} ${parts.hour}:${parts.minute}`,
+      window: skip ? undefined : matchingWindow(parts)?.label, excluded: skip,
+    }
+  }
+  return available
 }

@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -18,7 +18,7 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use named schedules and date exclusions.
+These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use session status, named schedules and date exclusions.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
@@ -154,7 +154,31 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
 
 Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. The preview rejects impossible dates, duplicate model keys in `options.models` and duplicate schedule names in `options.schedules` before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. All these errors return a non-zero exit code.
 
-Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
+Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To see which model served the last confirmed response, [check session status](#check-session-status).
+
+## Check session status
+
+In an open session in the OpenCode terminal UI, choose **Show model routing status** from the command palette or select `/model-windows` from the slash menu and enter `status`. The plugin opens a read-only dialogue. It makes no inference request and leaves your pin and saved preference unchanged.
+
+The terminal UI loads the command from the same plugin package as the server. If the command is missing, check the plugin version and restart the terminal UI. Avoid submitting the command as plain text in clients without this menu, including OpenCode Desktop. They may send it as a prompt.
+
+For example, with the [shared weekday schedule](#share-a-named-schedule), pin `lab/fast` and run `/model-windows status` after a successful fallback response at 08:32 UTC on Friday.
+
+```text
+Selection: lab/fast
+Preferred: lab/fast
+Last confirmed: lab/backup-fast
+Predicted: lab/backup-fast
+Schedule: peak
+Local time: 2027-01-08 08:32 UTC
+Active window: 06:00–10:00
+Next change: 2027-01-08T10:00:00.000Z -> lab/fast
+```
+
+- **Selection** is the current session pin. **Preferred** is the model to return to after a provider switch. Same-provider substitutions leave the pin alone.
+- **Last confirmed** comes from the latest successful assistant step in the available session context. A queued prompt, failed switch or unfinished response is never confirmation. Missing evidence, for example after compaction, appears as `unknown`.
+- **Predicted** estimates the next eligible primary request using the current schedule and catalogue. An unpinned session shows `unknown`. The dialogue can explain an unavailable model, a pending restoration or a recent skipped switch. Skip reasons are temporary and disappear on reload.
+- **Next change** follows the preferred model’s schedule up to eight days ahead, just like the offline preview. It shows a scheduled change in UTC. An unavailable target can change the actual route. No request runs at that instant. Provider switches wait for the next eligible prompt.
 
 ## Share a named schedule
 

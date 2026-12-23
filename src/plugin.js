@@ -1,5 +1,8 @@
 import { createRouter, label } from "./router.js"
 import { installSessionSwitcher } from "./session.js"
+import { catalogueProblem } from "./catalogue.js"
+import { readStatus } from "./status.js"
+import { statusRpc } from "./rpc.js"
 
 const id = "opencode-model-windows"
 
@@ -11,44 +14,59 @@ export function createPlugin(now = () => new Date()) {
 
 async function setup(ctx, now) {
   const router = createRouter(ctx.options ?? {})
-  if (!router.sources.length || !router.kinds.length) return
-
-  // Providers finish registering asynchronously. Check only when switching.
-  async function canUse(...targets) {
-    let catalog
-    try {
-      catalog = (await ctx.model.list()).data
-      if (!Array.isArray(catalog)) throw new Error("Invalid catalogue")
-    } catch {
-      console.warn("[" + id + "] Cannot read model catalogue. Keeping the current selection.")
-      return false
-    }
-    for (const target of new Set(targets)) {
-      const entry = catalog.find(m => m.providerID === target.providerID && m.id === target.id)
-      const variant = target.variant
-      if (!entry || entry.enabled === false ||
-        (variant && variant !== "default" && !entry.variants?.some(v => v.id === variant))) {
-        console.warn("[" + id + "] Model or variant unavailable: " + label(target) + ". Keeping the current selection.")
-        return false
-      }
-    }
-    return true
+  // Only retain short diagnostic reasons, never prompts or provider errors.
+  const skipped = new Map()
+  function note(sessionID, reason) {
+    if (!sessionID) return
+    skipped.delete(sessionID)
+    if (reason) skipped.set(sessionID, reason)
+    if (skipped.size > 100) skipped.delete(skipped.keys().next().value)
   }
 
-  const request = await ctx.session.hook("experimental.model.resolve", async event => {
+  async function canUse(sessionID, ...targets) {
+    const problem = await catalogueProblem(ctx, ...targets)
+    if (!problem) return true
+    note(sessionID, problem)
+    console.warn("[" + id + "] " + problem + ". Keeping the current selection.")
+    return false
+  }
+
+  async function resolve(event) {
     const { target, path, crossesProvider } = router.route(event.model, now(), event.kind)
-    if (path.length === 1 || crossesProvider || !(await canUse(target))) return
+    if (path.length === 1 || crossesProvider) return
+    const sessionID = event.kind === "primary" ? event.sessionID : undefined
+    if (!(await canUse(sessionID, target))) return
+    note(sessionID)
     // Replace the full reference: the selected model's variant may not exist on the fallback.
     event.model = { ...target }
     if (router.debug) console.info("[" + id + "] " + event.kind + " " + path.join(" -> "))
-  })
-  if (!router.crossProvider || !router.kinds.includes("primary")) return () => request.dispose()
+  }
 
+  const cleanups = []
+  const dispose = async () => { await Promise.all(cleanups.map(stop => stop())) }
   try {
-    const stop = await installSessionSwitcher(ctx, router, canUse, now)
-    return async () => { await Promise.all([stop(), request.dispose()]) }
+    if (ctx.rpc?.register) {
+      const registration = await ctx.rpc.register(statusRpc, {
+        async status({ sessionID }) {
+          try {
+            return await readStatus(ctx, router, sessionID, now(), skipped.get(sessionID))
+          } catch {
+            return "Cannot read session status."
+          }
+        },
+      })
+      cleanups.push(() => registration.dispose())
+    }
+    if (router.sources.length && router.kinds.length) {
+      const request = await ctx.session.hook("experimental.model.resolve", resolve)
+      cleanups.push(() => request.dispose())
+      if (router.crossProvider && router.kinds.includes("primary")) {
+        cleanups.push(await installSessionSwitcher(ctx, router, canUse, now, note))
+      }
+    }
+    return dispose
   } catch (error) {
-    await request.dispose()
+    await dispose()
     throw error
   }
 }

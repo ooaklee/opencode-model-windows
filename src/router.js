@@ -64,7 +64,7 @@ export function createRouter(options) {
       if (!crossProvider && fallback.providerID !== source.providerID) {
         throw new Error("Fallback must use the same OpenCode provider unless options.crossProvider is true")
       }
-      rules.set(name, { available, fallback })
+      rules.set(name, { available, fallback, schedule: rule.schedule })
     } catch (error) {
       throw new Error(name + ": " + error.message, { cause: error })
     }
@@ -98,5 +98,20 @@ export function createRouter(options) {
     }
     return { target, path, crossesProvider }
   }
-  return { route, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
+  function describe(source, date) {
+    const rule = rules.get(key(source))
+    if (rule) return { name: rule.schedule, ...rule.available.describe(date) }
+  }
+  function nextChange(source, date, kind = "primary") {
+    if (!enabled.includes(kind) || !rules.has(key(source))) return
+    const current = route(source, date, kind).path.at(-1)
+    // Walk real UTC minutes so gaps and repeated local hours match the request hook.
+    const at = new Date(Math.floor(+date / 60000) * 60000)
+    for (let i = 0; i < 8 * 1440; i++) {
+      at.setTime(+at + 60000)
+      const future = route(source, at, kind)
+      if (future.path.at(-1) !== current) return { at, target: future.target }
+    }
+  }
+  return { route, describe, nextChange, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
 }

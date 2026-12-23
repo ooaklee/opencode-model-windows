@@ -40,7 +40,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
         body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
       })
       if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${(await response.text()).slice(0, 500)}`)
-      if (response.status !== 204) return (await response.json()).data
+      if (response.status !== 204) {
+        const result = await response.json()
+        return path.startsWith('rpc/') ? result.output : result.data
+      }
     }
 
     async function pin() {
@@ -81,11 +84,19 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     // The first request spans the boundary. A queued prompt must wait for it
     // and use the existing selection, even though the block has started.
     const session = await pin()
+    async function status() {
+      const input = { sessionID: session.slice('session/'.length) }
+      const report = await api('rpc/opencode-model-windows/status?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
+      assert.doesNotMatch(report, /smoke-turn-|offline-smoke-|smoke-response-/)
+      assert.deepEqual(requestLog.slice(offset), expected)
+      return report
+    }
     const gate = lab.holdNext()
     try {
       await prompt(session, preferred)
       const stream = await deadline(gate.started, 15_000, 'Preferred provider did not start streaming')
       assert.deepEqual(requestLog.slice(offset), expected)
+      assert.match(await status(), /Last confirmed: unknown/)
       await at('06:00:00')
       const queued = await prompt(session, preferred, 'queue')
       assert.equal(queued.delivery, 'queue')
@@ -100,6 +111,9 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     const replies = (await api(session + '/message')).filter(message => message.type === 'assistant')
     assert.deepEqual(replies.map(message => message.finish), ['stop', 'stop'])
     console.log('PASS: 05:59:59 response and queued 06:00 prompt → lab/primary#high')
+    const queuedReport = await status()
+    assert.match(queuedReport, /Last confirmed: lab\/primary#high/)
+    assert.match(queuedReport, /Predicted: other\/backup#low/)
 
     await prompt(session, fallback)
     await check(session, fallback)
@@ -114,6 +128,13 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     assert.deepEqual((await api(reselected)).model, fallback)
 
     await at('10:00:00')
+    const report = await status()
+    assert.match(report, /Selection: other\/backup#low/)
+    assert.match(report, /Preferred: lab\/primary#high/)
+    assert.match(report, /Last confirmed: other\/backup#low/)
+    assert.match(report, /Predicted: lab\/primary#high/)
+    assert.deepEqual((await api(session)).model, fallback)
+    console.log('PASS: status distinguishes the last response from a pending restoration without sending a prompt')
     await prompt(session, preferred)
     await check(session, preferred)
     console.log('PASS: 10:00 → lab/primary#high (restored)')
