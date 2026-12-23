@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import { getNodeValue, parseTree, printParseErrorCode } from "jsonc-parser"
+import { check } from "./check.js"
 import { createRouter, label, parseRef } from "./router.js"
 import { isCalendarDate } from "./schedule.js"
 
@@ -56,9 +57,7 @@ function previewDate(at) {
   return date
 }
 
-function preview(file, at, kind = "primary") {
-  if (!file) throw new Error("Usage: opencode-model-windows <opencode.jsonc> [ISO timestamp with zone] [kind]")
-  const router = createRouter(readOptions(readFileSync(file, "utf8")))
+function preview(router, at, kind = "primary") {
   const date = previewDate(at)
   if (!router.kinds.includes(kind)) throw new Error("Routing disabled for " + kind)
   if (!router.sources.length) throw new Error("No model schedules configured")
@@ -80,8 +79,31 @@ function preview(file, at, kind = "primary") {
     console.log("  Next change: " + (next ? next.at.toISOString() + " -> " + label(next.target) : "none in the next 8 days"))
   }
 }
+
+function usage() {
+  throw new Error([
+    "Usage: opencode-model-windows <opencode.jsonc> [ISO timestamp with zone] [kind]",
+    "       opencode-model-windows --check <opencode.jsonc> [--catalogue <models.json>]",
+  ].join("\n"))
+}
+
+function main(args) {
+  const checking = args[0] === "--check"
+  const [file, ...rest] = checking ? args.slice(1) : args
+  if (!file || file.startsWith("--") || rest.length > 2) usage()
+  if (checking) {
+    const [flag, path] = rest
+    if (rest.length && (flag !== "--catalogue" || !path || path.startsWith("--"))) usage()
+  } else if (rest.some(arg => arg.startsWith("--"))) usage()
+
+  const options = readOptions(readFileSync(file, "utf8"))
+  const router = createRouter(options)
+  if (checking) check(router, options, rest[1])
+  else preview(router, ...rest)
+}
+
 try {
-  preview(...process.argv.slice(2))
+  main(process.argv.slice(2))
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1
