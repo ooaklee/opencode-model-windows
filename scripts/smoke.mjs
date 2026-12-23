@@ -50,7 +50,7 @@ async function assertNoManagedConfig() {
   }
 }
 
-async function run(binary, args, cwd, env, timeout) {
+async function run(binary, args, cwd, env, timeout, expectedExit = 0) {
   interrupted.signal.throwIfAborted()
   const child = spawn(binary, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
@@ -65,7 +65,7 @@ async function run(binary, args, cwd, env, timeout) {
   try {
     const { code, signal } = await deadline(Promise.race([closed, spawnFailed]), timeout, `${command} timed out`)
     interrupted.signal.throwIfAborted()
-    if (code !== 0) throw new Error(`${command} exited with ${signal ?? code}`)
+    if (code !== expectedExit) throw new Error(`${command} exited with ${signal ?? code}`)
     return { stdout, stderr }
   } catch (error) {
     throw new Error(`${error.message}\nstdout:\n${stdout}\nstderr:\n${stderr}`, { cause: error })
@@ -122,6 +122,13 @@ function createProvider(provider, models) {
         res.writeHead(400).end('Expected a streaming request for a configured lab model')
         return
       }
+      if (model === 'rejected') {
+        // A non-retryable response isolates plugin behaviour from OpenCode's own retries.
+        res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          error: { type: 'invalid_request_error', message: 'Mock rejected request' },
+        }))
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const response = completion(model)
       res.write(response.start)
@@ -172,7 +179,7 @@ async function smoke() {
   }
   await assertNoManagedConfig()
   const binary = await findBinary()
-  const lab = createProvider('lab', ['primary', 'backup', 'unrelated'])
+  const lab = createProvider('lab', ['primary', 'backup', 'unrelated', 'fast', 'rejected'])
   const other = createProvider('other', ['secondary', 'backup'])
   const root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-model-windows-smoke-')))
   try {
@@ -232,16 +239,21 @@ async function smoke() {
     console.log(`Testing OpenCode ${actualVersion}`)
     await access(join(project, 'src', 'index.js'), constants.R_OK)
 
-    async function prompt(args, provider, model, variant) {
+    async function prompt(args, provider, model, variant, expectedError) {
       await writeFile(configPath, JSON.stringify(config))
       const offset = requestLog.length
       const { stdout, stderr } = await run(binary, [
         'run', '--standalone', ...args, '--title', 'Model window smoke',
         'Reply with the lab smoke response. Do not use tools.',
-      ], paths.work, env, 30_000)
+      ], paths.work, env, 30_000, expectedError ? 1 : 0)
       const expected = `${provider}/${model}${variant ? '#' + variant : ''}`
       const context = `${args.join(' ')} should use ${expected}\nstdout:\n${stdout}\nstderr:\n${stderr}`
       assert.deepEqual(requestLog.slice(offset), [{ provider, model, stream: true, authenticated: true, variant }], context)
+      if (expectedError) {
+        assert.ok((stdout + stderr).includes(expectedError), context)
+        console.log(`PASS: ${args.join(' ')} → ${expected} returned HTTP 400 without replay`)
+        return
+      }
       assert.ok(stdout.includes(reply(model)), `CLI did not render the mock response: ${context}`)
       console.log(`PASS: ${args.join(' ')} → ${expected}`)
     }
@@ -282,6 +294,25 @@ async function smoke() {
     await prompt([...session, '--model', 'other/secondary#manual'], 'other', 'secondary', 'manual')
     rule.mode = 'allow'
     await prompt(session, 'other', 'secondary', 'manual')
+
+    // Reuse the same ordered rule against four different live catalogues.
+    const models = config.providers.lab.models
+    const pinned = ['--model', 'lab/primary#preferred']
+    rule.mode = 'block'
+    delete rule.fallback
+    rule.fallbacks = ['lab/fast#low', 'lab/backup']
+    models.fast.variants = [variant('low')]
+    await prompt(pinned, 'lab', 'fast', 'low')
+    models.fast.disabled = true
+    await prompt(pinned, 'lab', 'backup')
+    delete models.fast.disabled
+    models.fast.variants = [variant('high')]
+    await prompt(pinned, 'lab', 'backup')
+    delete models.fast
+    await prompt(pinned, 'lab', 'backup')
+
+    rule.fallbacks = ['lab/rejected', 'lab/backup']
+    await prompt(pinned, 'lab', 'rejected', undefined, 'Mock rejected request')
 
     config.providers.lab.models.primary.variants = [variant('high')]
     config.providers.lab.models.unrelated.variants = [variant('high')]

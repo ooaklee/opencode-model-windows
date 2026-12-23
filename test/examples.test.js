@@ -79,11 +79,20 @@ test("the README exclusion skips both windows on one Friday only", () => {
 test("the README and bundled examples pin the package version from the manifest", () => {
   const { name, version } = JSON.parse(readFileSync("package.json", "utf8"))
   const spec = name + "@" + version
-  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc", "examples/named-schedules.jsonc"]) {
+  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc", "examples/named-schedules.jsonc", "examples/ordered-fallbacks.jsonc"]) {
     assert.equal(example(file).package, spec, file)
   }
   const readme = readFileSync("README.md", "utf8")
   const pins = readme.match(/@ooaklee\/opencode-model-windows@[\w.+-]+/g)
   assert.ok(pins?.length, "Missing README package pins")
   for (const pin of pins) assert.equal(pin, spec)
+})
+
+test("the ordered fallback example matches the README and previews both choices", () => {
+  const file = "examples/ordered-fallbacks.jsonc"
+  const section = readFileSync("README.md", "utf8").split("## Choose an ordered fallback")[1].split("\n## ")[0]
+  const snippet = section.match(/^```json\n([\s\S]*?)\n```/m)
+  assert.deepEqual(JSON.parse(snippet[1]), { plugins: [example(file)] })
+  const output = execFileSync(process.execPath, ["src/preview.js", file, "2027-01-08T08:00:00Z"], { encoding: "utf8" })
+  assert.match(output, /availability unverified.*lab\/fast#low, lab\/backup/)
 })

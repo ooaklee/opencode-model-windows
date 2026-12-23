@@ -22,7 +22,7 @@ export function isCalendarDate(value) {
 }
 
 export function compileSchedule(rule) {
-  fields(rule, ["mode", "timezone", "windows", "excludeDates", "fallback"], "rule")
+  fields(rule, ["mode", "timezone", "windows", "excludeDates", "fallback", "fallbacks"], "rule")
   const { mode = "block", timezone = "UTC", windows, excludeDates = [] } = rule
   if (mode !== "allow" && mode !== "block") throw new Error("mode must be allow or block")
   if (typeof timezone !== "string" || !timezone.trim()) throw new Error("Expected a timezone name")

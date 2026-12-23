@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Pause routing](#pause-routing-for-one-session) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -18,7 +18,7 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-These examples target **v0.4.0**. If npm lists an earlier version, use the [Git installation](#using-git) for pause and resume.
+These examples target **v0.4.0**. If npm lists an earlier version, use the [Git installation](#using-git) for pause, resume and ordered fallbacks.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
@@ -238,6 +238,39 @@ A 30-minute pause starting at 08:00 UTC expires at 08:30 UTC, even if you restar
 
 When the pause ends, the next eligible request follows the current schedule. [Switching providers](#switching-between-providers) still requires `crossProvider: true`, a pinned model and an idle session with a non-queued prompt.
 
+## Choose an ordered fallback
+
+Use `fallbacks` when you have a second choice. The [ordered fallback example](examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "options": {
+        "models": {
+          "lab/primary": {
+            "timezone": "UTC",
+            "windows": [{ "start": "06:00", "end": "10:00" }],
+            "fallbacks": ["lab/fast#low", "lab/backup"]
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+At 08:00 UTC the plugin checks one OpenCode catalogue snapshot before sending the request. It chooses `lab/fast#low` first. If that model is missing, disabled or lacks `low`, the plugin chooses `lab/backup` with its own default variant. If no choice works or the catalogue is unreadable, the plugin warns once and keeps the current selection. **The original model may still incur charges.**
+
+The plugin follows each candidate’s schedule before moving to the next choice. For example, if `lab/fast` has its own active rule pointing to `lab/third`, the plugin checks `lab/third` before `lab/backup`. It checks the model and variant that would serve the request.
+
+Each path can have up to three hops. Trying another choice at the same level costs no extra hop. The plugin rejects cycles and longer paths anywhere in the list, even outside an active window.
+
+Use either `fallback` or a non-empty `fallbacks` array on each rule. Both work with [named schedules](#share-a-named-schedule). To include another provider, [enable provider switching](#switching-between-providers). **Any eligible provider in the list or a nested rule could receive your conversation context.** Only an eligible primary prompt can change providers. Other requests can use same-provider alternatives.
+
+The [offline preview](#preview-without-sending-a-request) shows the first scheduled path and lists the configured choices in order with availability marked as unverified. Use [`--check --catalogue`](#check-your-configuration) to verify every reference against a local snapshot. The plugin never probes providers or replays a request after an error or rate limit.
+
 ## Share a named schedule
 
 Define the weekday windows once in `options.schedules.peak`. Both models use their own fallback from 01:00 to 04:00 and 06:00 to 10:00 UTC. Change either window and run `opencode reload` to update both models.
@@ -268,7 +301,7 @@ Define the weekday windows once in `options.schedules.peak`. Both models use the
 }
 ```
 
-You can mix inline rules and named schedules in `options.models`. For a shared schedule, set only `schedule` and `fallback` on each model. The name must match exactly. Each fallback can include its own `#variant`. Switching providers still requires `crossProvider: true`.
+You can mix inline rules and named schedules in `options.models`. For a shared schedule, set `schedule` and either `fallback` or `fallbacks` on each model. The name must match exactly. Each fallback can include its own `#variant`. Switching providers still requires `crossProvider: true`.
 
 Keep `mode`, `timezone`, `windows` and `excludeDates` on the schedule. The plugin rejects per-model timing overrides and schedules that reference other schedules.
 
@@ -327,7 +360,7 @@ Before switching providers, the plugin saves the preferred model and variant alo
 
 Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
 
-**The current model can still incur charges.** If the catalogue, target model or variant is unavailable, or the switch fails, the plugin warns you and keeps the current selection. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
+**The current model can still incur charges.** If the catalogue is unreadable, all fallback choices are unavailable or the switch fails, the plugin warns you and keeps the current selection. OpenCode handles authentication. The plugin never resends your prompt. A switch can persist even if the prompt fails afterwards. The next eligible prompt checks the actual selection before restoring anything.
 
 From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
@@ -339,12 +372,12 @@ npx --yes @ooaklee/opencode-model-windows@0.4.0 opencode.jsonc 2026-12-18T06:00:
 ## Rules
 
 - Keys in `options.models` are exact `provider/model` references. Nested model IDs are preserved. One rule applies to all variants of that model. A fallback may append `#variant`. Otherwise the original variant is dropped on a switch.
-- With `options.crossProvider` omitted or false, both references must have the same provider ID. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
-- `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule needs a `fallback` and either a non-empty `windows` array or a named `schedule`.
+- With `options.crossProvider` omitted or false, every fallback must have the same provider ID as its source. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
+- `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule needs either `fallback` or `fallbacks` and either a non-empty `windows` array or a named `schedule`.
 - Times are local HH:mm in an IANA time zone (default UTC). The start is inclusive, the end exclusive. Equal endpoints mean the entire local day. A Friday 22:00–04:00 window includes early Saturday. Omit days for every day. Repeated local minutes during a DST change match twice and skipped minutes never match.
 - Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows or time zones, cycles and excessively long chains cause setup to fail. [Check your configuration](#check-your-configuration) before enabling routing.
 - `options.kinds` defaults to `["primary", "compaction"]`. You can include `"title"` and `"generate"` or use an empty array to disable all routing. Set `options.debug` to true to log substitutions.
-- **The original model can still incur charges.** If the plugin cannot read the model catalogue or the chosen fallback model or variant is unavailable, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
+- **The original model can still incur charges.** If the plugin cannot read the model catalogue or no eligible fallback is available, it logs a warning and keeps the original request. OpenCode handles any subsequent provider errors. This plugin does not retry network errors.
 
 ## Development
 
@@ -365,10 +398,10 @@ We tested the npm tarball on Apple silicon and in Linux x64 containers under emu
 
 | OpenCode CLI | Role | macOS arm64 | Linux x64 (emulated) |
 | --- | --- | --- | --- |
-| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | Baseline | 24/24 prompts passed | 24/24 prompts passed |
-| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | Pinned stable release | 24/24 prompts passed | 24/24 prompts passed |
+| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | Baseline | 29/29 prompts passed | 29/29 prompts passed |
+| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | Pinned stable release | 29/29 prompts passed | 29/29 prompts passed |
 
-The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart.
+The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart. The ordered fallback checks cover a missing model, a disabled model and a missing variant. One mock returns HTTP 400 deliberately. The test verifies that the error reaches the CLI and no second request is sent.
 
 A separate scenario uses a fixed 06:00–10:00 UTC window. Only the plugin’s test clock advances. A response starts on `lab/primary#high` at 05:59:59. A prompt queued at 06:00 waits for that response and uses the same model. The next eligible prompt switches to `other/backup#low`. Pausing until 10:30 keeps that fallback selected at 10:00. After an early resume, the next eligible prompt restores the original pin.
 

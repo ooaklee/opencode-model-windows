@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url"
 
 const cli = fileURLToPath(new URL("../src/preview.js", import.meta.url))
 // Allow all day so a point-in-time preview would never visit the fallback.
-const rule = fallback => ({ mode: "allow", windows: [{ start: "00:00", end: "00:00" }], fallback })
+const rule = fallback => ({
+  mode: "allow", windows: [{ start: "00:00", end: "00:00" }],
+  ...(Array.isArray(fallback) ? { fallbacks: fallback } : { fallback }),
+})
 const models = { "lab/primary": rule("lab/backup#fast") }
 const primary = { providerID: "lab", id: "primary" }
 const backup = { providerID: "lab", id: "backup", variants: [{ id: "slow" }] }
@@ -65,12 +68,14 @@ test("--check warns when there are no rules or no enabled request kinds", t => {
   }
 })
 
-test("--check warns if cross-provider rules cannot run without primary requests", t => {
-  const { status, stdout, stderr } = check(t, {
-    crossProvider: true, kinds: ["compaction"], models: { "lab/primary": rule("other/backup") },
-  })
-  assert.equal(status, 0, stderr)
-  assert.match(stdout + stderr, /cross-provider routing disabled.*primary/i)
+test("--check warns if any cross-provider choice cannot run without primary requests", t => {
+  for (const fallback of ["other/backup", ["lab/first", "other/backup"]]) {
+    const { status, stdout, stderr } = check(t, {
+      crossProvider: true, kinds: ["compaction"], models: { "lab/primary": rule(fallback) },
+    })
+    assert.equal(status, 0, stderr)
+    assert.match(stdout + stderr, /cross-provider routing disabled.*primary/i)
+  }
 })
 
 for (const [name, options, error] of [
@@ -118,6 +123,32 @@ test("--check validates fallbacks even with routing disabled", t => {
   const { status, stderr } = check(t, { kinds: [], models }, [primary])
   assert.equal(status, 1)
   assert.match(stderr, /missing.*lab\/backup#fast/i)
+})
+
+test("--check verifies every alternative and nested variant once even when earlier choices work", t => {
+  const options = { models: {
+    "lab/primary": rule(["lab/backup#slow", "lab/second", "lab/missing"]),
+    "lab/second": rule(["lab/backup#fast", "lab/missing"]),
+  } }
+  const second = { providerID: "lab", id: "second" }
+  const failed = check(t, options, [primary, backup, { ...second, enabled: false }])
+  assert.equal(failed.status, 1)
+  assert.match(failed.stderr, /disabled.*lab\/second/i)
+  assert.match(failed.stderr, /missing.*lab\/missing/i)
+  assert.equal(failed.stderr.match(/lab\/missing/g).length, 1)
+  assert.match(failed.stderr, /unsupported variant.*lab\/backup#fast/i)
+  assert.doesNotMatch(failed.stderr, /lab\/backup#slow/)
+
+  const nestedOnly = check(t, options, [primary, backup, second, { providerID: "lab", id: "missing" }])
+  assert.equal(nestedOnly.status, 1)
+  assert.match(nestedOnly.stderr, /unsupported variant.*lab\/backup#fast/i)
+  assert.doesNotMatch(nestedOnly.stderr, /missing model|disabled model/i)
+
+  const passed = check(t, options, [
+    primary, { ...backup, variants: [{ id: "fast" }, { id: "slow" }] }, second, { providerID: "lab", id: "missing" },
+  ])
+  assert.equal(passed.status, 0, passed.stderr)
+  assert.match(passed.stdout, /catalogue checked: 5 model references/i)
 })
 
 test("--check distinguishes an unreadable or malformed catalogue from invalid targets", t => {

@@ -118,6 +118,31 @@ test("preview and runtime agree on both routes and next changes with named or in
   assert.deepEqual(shared.stdout.trimEnd().split("\n").slice(1), lines)
 })
 
+test("preview shows each list in order, including nested and inactive choices, without claiming availability", t => {
+  const options = {
+    schedules: { peak: { windows: defaultRule.windows } },
+    models: {
+      "lab/primary": { schedule: "peak", fallbacks: ["lab/fast#low", "lab/backup"] },
+      "lab/fast": { windows: defaultRule.windows, fallbacks: ["lab/third", "lab/fourth#default"] },
+      "lab/backup": { windows: [{ start: "06:00", end: "10:00" }], fallbacks: ["lab/last"] },
+    },
+  }
+  const { status, stdout, stderr } = preview(t, "2027-01-08T01:00:00Z", options)
+  assert.equal(status, 0, stderr)
+  assert.deepEqual(stdout.trimEnd().split("\n"), [
+    "Schedule preview at 2027-01-08T01:00:00.000Z (primary, catalogue not checked)",
+    "lab/primary -> lab/fast#low -> lab/third",
+    "  Configured fallbacks (availability unverified): lab/fast#low, lab/backup",
+    "  Next change: 2027-01-08T04:00:00.000Z -> lab/primary",
+    "lab/fast -> lab/third",
+    "  Configured fallbacks (availability unverified): lab/third, lab/fourth#default",
+    "  Next change: 2027-01-08T04:00:00.000Z -> lab/fast",
+    "lab/backup (unchanged)",
+    "  Configured fallbacks (availability unverified): lab/last",
+    "  Next change: 2027-01-08T06:00:00.000Z -> lab/last",
+  ])
+})
+
 test("preview and runtime switch at both local midnights of an excluded date", t => {
   const rule = {
     timezone: "Asia/Kolkata",
