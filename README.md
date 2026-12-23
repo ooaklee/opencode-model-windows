@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Demos by version](https://github.com/ooaklee/opencode-model-windows/blob/e88dad52126c7f2bbb5374398f2b66c8153537da/docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Demos by version](./docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -14,7 +14,7 @@ Switch OpenCode models on a schedule. Use a fallback during peak pricing hours a
 
 This local preview shows the two-provider route switching to Z.AI at 01:00 UTC and back to DeepSeek at 04:00. It runs without provider credentials.
 
-![Local preview of DeepSeek V4 Pro at 00:59:59 UTC, Z.AI GLM 5.3 at 01:00 and DeepSeek again at 04:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/cross-provider.gif)
+![Local preview of DeepSeek V4 Pro at 00:59:59 UTC, Z.AI GLM 5.3 at 01:00 and DeepSeek again at 04:00](./docs/cross-provider.gif)
 
 ## Install from npm
 
@@ -59,12 +59,12 @@ Both model IDs start with `omni-route/`. The plugin chooses a model for each req
 
 Restart OpenCode or run `opencode reload`. **Pin the preferred DeepSeek model** in your session or set it on a dedicated agent. At 04:00 and 10:00 UTC, the next request uses DeepSeek again. A response already in progress finishes on the model that started it. In an unpinned session, OpenCode can reuse the last model that served a request. If the fallback sticks, reselect the preferred model.
 
-[Complete OmniRoute configuration](https://github.com/ooaklee/opencode-model-windows/blob/main/examples/opencode.jsonc) · [Watch the OmniRoute demo](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
+[Complete OmniRoute configuration](./examples/opencode.jsonc) · [Watch the OmniRoute demo](./docs/model-windows.gif)
 
 <details>
 <summary>Preview the second window with OmniRoute</summary>
 
-![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/model-windows.gif)
+![Terminal preview showing DeepSeek V4 Pro at 05:59:59 UTC, GLM 5.3 at 06:00 and DeepSeek again at 10:00](./docs/model-windows.gif)
 
 </details>
 
@@ -99,7 +99,7 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 
 Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent default alone does not trigger a switch. Send a prompt while the session is idle during either window to switch to Z.AI. The next eligible prompt outside the window restores your original DeepSeek model and variant, even after a restart. Changing the selection manually cancels restoration.
 
-[Complete cross-provider configuration](https://github.com/ooaklee/opencode-model-windows/blob/main/examples/cross-provider.jsonc) · [When the session changes provider](#switching-between-providers)
+[Complete cross-provider configuration](./examples/cross-provider.jsonc) · [When the session changes provider](#switching-between-providers)
 
 ### Install locally with npm
 
@@ -225,7 +225,7 @@ In an open session, choose **Open model windows panel** from the command palette
 
 **New in v0.5.0.** At 08:32 UTC, the schedule predicts `lab/backup`. Pausing keeps the pinned `lab/primary` for the next request. Resuming brings back the scheduled fallback. This example uses a fresh session, so **Last confirmed** stays `unknown` throughout.
 
-![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/e88dad52126c7f2bbb5374398f2b66c8153537da/docs/terminal-panel.gif)
+![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](./docs/terminal-panel.gif)
 
 1. Press **→** to change the pause from 30 minutes to one hour. Use **←** or **→** to cycle through 15 minutes, 30 minutes, one hour and two hours.
 2. Press **Enter** to check the session ID and selection. **Peak rates may apply.** The confirmation starts on **Cancel**. Press **Enter** again to go back without changing anything, or **↓** then **Enter** to pause.
@@ -257,7 +257,7 @@ When the pause ends, the next eligible request follows the current schedule. [Sw
 
 ## Choose an ordered fallback
 
-Since v0.4.0, you can use `fallbacks` to list models in order of preference. The [ordered fallback example](examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
+Since v0.4.0, you can use `fallbacks` to list models in order of preference. The [ordered fallback example](./examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
 
 ```json
 {
@@ -322,7 +322,7 @@ You can mix inline rules and named schedules in `options.models`. For a shared s
 
 Keep `mode`, `timezone`, `windows` and `excludeDates` on the schedule. The plugin rejects per-model timing overrides and schedules that reference other schedules.
 
-From the Git checkout, preview the [bundled example](https://github.com/ooaklee/opencode-model-windows/blob/main/examples/named-schedules.jsonc) offline at the start of Friday’s second window. Replace the sample `lab` model IDs before using them in OpenCode.
+From the Git checkout, preview the [bundled example](./examples/named-schedules.jsonc) offline at the start of Friday’s second window. Replace the sample `lab` model IDs before using them in OpenCode.
 
 ```sh
 node src/preview.js examples/named-schedules.jsonc 2027-01-08T06:00:00Z primary
@@ -434,12 +434,12 @@ OPENCODE_VERSION=2.6.7 OPENCODE_BIN=/path/to/opencode npm run smoke
 
 ### Dependency updates and checks
 
-[Dependabot](https://github.com/ooaklee/opencode-model-windows/blob/main/.github/dependabot.yml) checks npm packages and GitHub Actions every Monday at 09:00 London time. It groups minor and patch updates by ecosystem. Major updates get separate pull requests for review. Dependabot can also propose security fixes between scheduled checks. Updates require a manual merge.
+[Dependabot](./.github/dependabot.yml) checks npm packages and GitHub Actions every Monday at 09:00 London time. It groups minor and patch updates by ecosystem. Major updates get separate pull requests for review. Dependabot can also propose security fixes between scheduled checks. Updates require a manual merge.
 
-[Plugin CI](https://github.com/ooaklee/opencode-model-windows/blob/main/.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26 and checks the workflow with actionlint. Separate Linux x64 jobs install the npm tarball and run the smoke test. A failure on one OpenCode version leaves the other job running.
+[Plugin CI](./.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26 and checks the workflow with actionlint. Separate Linux x64 jobs install the npm tarball and run the smoke test. A failure on one OpenCode version leaves the other job running.
 
 To refresh the stable version, keep the baseline entry in `jobs.smoke.strategy.matrix.include`. Update the stable entry’s `version` and `sha256` together using the [official OpenCode release](https://github.com/anomalyco/opencode/releases/latest). Use the version without the leading `v` and the SHA-256 digest of `opencode-linux-x64.tar.gz` without the `sha256:` prefix. CI verifies the archive before extraction. Check both jobs and update the table and command above with the verified results.
 
 ## Licence
 
-This plugin is distributed under the [MIT licence](https://github.com/ooaklee/opencode-model-windows/blob/main/LICENSE) and retains the original OpenCode copyright notice.
+This plugin is distributed under the [MIT licence](./LICENSE) and retains the original OpenCode copyright notice.
