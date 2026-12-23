@@ -150,6 +150,8 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
   Next change: 2026-12-18T10:00:00.000Z -> omni-route/ds/deepseek-v4-pro
 ```
 
+Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. From v0.2.2, the preview rejects impossible dates and duplicate model keys in the same `options.models` object before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. Either error returns a non-zero exit code.
+
 Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
 
 ## Switching between providers
