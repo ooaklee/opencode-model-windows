@@ -23,6 +23,15 @@ test("pinned model returns at the exclusive end of the block, even after a chain
   assert.equal(router.route(source, new Date("2026-12-18T10:00:00Z")).target, source)
 })
 
+test("a date exclusion stops a fallback chain at the excluded rule and preserves its variant", () => {
+  const router = createRouter({ models: {
+    [a]: always(b + "#low"),
+    [b]: { ...always(c), excludeDates: ["2027-01-01"] },
+  } })
+  assert.deepEqual(router.route(source, new Date("2027-01-01T06:00Z")).target, parseRef(b + "#low"))
+  assert.deepEqual(router.route(source, new Date("2027-01-02T06:00Z")).target, parseRef(c))
+})
+
 test("reject ambiguous or unsupported routes before registering any hook", () => {
   for (const bad of ["/a", "p/", "p/a//b", "p/a#", "p/a##b", "p/a b", "no-provider"]) {
     assert.throws(() => parseRef(bad))

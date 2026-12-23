@@ -131,6 +131,62 @@ test("multiple windows: any match wins", () => {
   assert.equal(isAvailable(at(2026, 6, 10, 11)), true)
 })
 
+test("an excluded Friday skips both weekday windows without changing the next Friday", () => {
+  const days = ["mon", "tue", "wed", "thu", "fri"]
+  const windows = [{ days, start: "01:00", end: "04:00" }, { days, start: "06:00", end: "10:00" }]
+  const usual = compileSchedule({ windows })
+  const empty = compileSchedule({ windows, excludeDates: [] })
+  const holiday = compileSchedule({ windows, excludeDates: ["2027-01-01"] })
+  for (const hour of [1, 6]) {
+    const friday = at(2027, 1, 1, hour)
+    assert.equal(usual(friday), false)
+    assert.equal(empty(friday), false)
+    assert.equal(holiday(friday), true)
+    assert.equal(holiday(at(2027, 1, 8, hour)), false)
+  }
+})
+
+test("local midnight suspends and resumes an overnight block across an excluded date", () => {
+  const available = compileSchedule({
+    timezone: "Asia/Shanghai",
+    windows: [{ days: ["thu", "fri"], start: "22:00", end: "04:00" }],
+    excludeDates: ["2027-01-01"],
+  })
+  // Both midnights are at 16:00 UTC on the preceding date.
+  assert.equal(available(at(2026, 12, 31, 15, 59, 59, 999)), false)
+  assert.equal(available(at(2026, 12, 31, 16)), true)
+  assert.equal(available(at(2027, 1, 1, 15, 59, 59, 999)), true)
+  assert.equal(available(at(2027, 1, 1, 16)), false)
+  assert.equal(available(at(2027, 1, 1, 20)), true)
+})
+
+test("allow mode keeps the preferred model for the whole excluded 23-hour day", () => {
+  const available = compileSchedule({
+    mode: "allow",
+    timezone: "America/New_York",
+    windows: [{ start: "09:00", end: "17:00" }],
+    excludeDates: ["2027-03-14"],
+  })
+  assert.equal(available(at(2027, 3, 14, 4, 59)), false)
+  assert.equal(available(at(2027, 3, 14, 5)), true)
+  assert.equal(available(at(2027, 3, 14, 16)), true)
+  assert.equal(available(at(2027, 3, 15, 3, 59)), true)
+  assert.equal(available(at(2027, 3, 15, 4)), false)
+})
+
+test("excludeDates accepts real leap days and rejects malformed or impossible dates", () => {
+  const windows = [{ start: "00:00", end: "00:00" }]
+  const available = compileSchedule({ windows, excludeDates: ["2027-01-01", "2028-02-29"] })
+  assert.equal(available(at(2028, 2, 29)), true)
+  assert.equal(available(at(2028, 3, 1)), false)
+  for (const excludeDates of [
+    null, "2027-01-01", [20270101], ["2027-1-01"], ["2027-01-01T00:00:00Z"],
+    ["2027-02-29"], ["2100-02-29"], ["2028-02-29", "2027-04-31"],
+  ]) {
+    assert.throws(() => compileSchedule({ windows, excludeDates }), /excludeDates/, JSON.stringify(excludeDates))
+  }
+})
+
 test("explicit timezone converts the instant to local wall clock", () => {
   const isAvailable = compileSchedule({
     timezone: "America/New_York",

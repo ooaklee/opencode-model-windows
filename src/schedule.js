@@ -14,13 +14,26 @@ function minute(value) {
   return Number(value.slice(0, 2)) * 60 + Number(value.slice(3))
 }
 
+export function isCalendarDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  // Date can silently normalise impossible days into the following month.
+  const day = new Date(value + "T00:00:00Z")
+  return Number.isFinite(+day) && day.toISOString().slice(0, 10) === value
+}
+
 export function compileSchedule(rule) {
-  fields(rule, ["mode", "timezone", "windows", "fallback"], "rule")
-  const { mode = "block", timezone = "UTC", windows } = rule
+  fields(rule, ["mode", "timezone", "windows", "excludeDates", "fallback"], "rule")
+  const { mode = "block", timezone = "UTC", windows, excludeDates = [] } = rule
   if (mode !== "allow" && mode !== "block") throw new Error("mode must be allow or block")
   if (typeof timezone !== "string" || !timezone.trim()) throw new Error("Expected a timezone name")
+  if (!Array.isArray(excludeDates)) throw new Error("excludeDates must be an array of YYYY-MM-DD dates")
+  for (const [i, date] of excludeDates.entries()) {
+    if (!isCalendarDate(date)) throw new Error(`excludeDates[${i}] must be a valid calendar date (YYYY-MM-DD)`)
+  }
+  const excluded = new Set(excludeDates)
   const clock = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", weekday: "short",
+    ...(excluded.size && { year: "numeric", month: "2-digit", day: "2-digit", era: "short" }),
   })
   if (!Array.isArray(windows) || !windows.length) throw new Error("At least one window is required")
   const ranges = windows.map((window, i) => {
@@ -33,6 +46,11 @@ export function compileSchedule(rule) {
   })
   return date => {
     const parts = Object.fromEntries(clock.formatToParts(date).map(p => [p.type, p.value]))
+    // Exclusions follow the current local date, even in the tail of yesterday's window.
+    if (excluded.size) {
+      const year = parts.era === "BC" ? String(1 - Number(parts.year)) : parts.year
+      if (excluded.has(`${year.padStart(4, "0")}-${parts.month}-${parts.day}`)) return true
+    }
     const day = weekdays.indexOf(parts.weekday.toLowerCase())
     const now = (Number(parts.hour) % 24) * 60 + Number(parts.minute)
     const inside = ranges.some(({ start, end, days }) => {

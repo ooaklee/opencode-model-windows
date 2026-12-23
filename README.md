@@ -18,6 +18,8 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
+These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use date exclusions.
+
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
@@ -26,7 +28,7 @@ Replace the model IDs in your chosen example with ones from your OpenCode catalo
 
 Both examples use GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek V4 Pro handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
 
-[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. **The plugin repeats both windows every weekday, including holidays.** To skip a holiday, temporarily remove that weekday from both `days` lists and reload OpenCode. Restore the weekday and reload afterwards.
+[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. Both examples repeat every weekday. You can [exclude specific dates](#skip-public-holidays-and-other-dates) without changing the weekday lists.
 
 #### One provider (OmniRoute)
 
@@ -36,7 +38,7 @@ Both model IDs start with `omni-route/`. The plugin chooses a model for each req
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.2.2",
+      "package": "@ooaklee/opencode-model-windows@0.3.0",
       "options": {
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
@@ -74,7 +76,7 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.2.2",
+      "package": "@ooaklee/opencode-model-windows@0.3.0",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
@@ -104,7 +106,7 @@ Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent defau
 If you prefer to manage the dependency yourself, run this command in the directory containing `opencode.jsonc`.
 
 ```sh
-npm install @ooaklee/opencode-model-windows@0.2.2
+npm install @ooaklee/opencode-model-windows@0.3.0
 ```
 
 In [either configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
@@ -138,10 +140,10 @@ This archive predates the npm scope and supports same-provider schedules only. S
 
 ## Preview without sending a request
 
-From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.2.2` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
+From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning. For a [Git installation](#using-git), replace `npx --yes @ooaklee/opencode-model-windows@0.3.0` in the preview commands with `node ./opencode-model-windows/src/preview.js`.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T09:45:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
 ```text
@@ -153,6 +155,29 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
 Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. From v0.2.2, the preview rejects impossible dates and duplicate model keys in the same `options.models` object before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. Either error returns a non-zero exit code.
 
 Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
+
+## Skip public holidays and other dates
+
+From v0.3.0, add `excludeDates` alongside `windows` in a model rule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar.
+
+For example, replace the rule for `omni-route/ds/deepseek-v4-pro` in the [OmniRoute configuration](#one-provider-omniroute) with the following rule.
+
+```json
+{
+  "mode": "block",
+  "timezone": "UTC",
+  "excludeDates": ["2027-01-01"],
+  "windows": [
+    { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+    { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+  ],
+  "fallback": "omni-route/zai/glm-5.3"
+}
+```
+
+On Friday 1 January 2027, both windows keep DeepSeek. On Friday 8 January, both use GLM again. Exclusions apply only to that rule and never repeat automatically. **The preferred model can still incur charges.**
+
+In both `block` and `allow` modes, the exclusion covers the entire date in the rule’s time zone. A 22:00–04:00 `block` window stops routing away at midnight when the excluded date begins. Normal evaluation resumes at the following midnight, even during an overnight window. For switches between providers, restoration waits for the next eligible prompt.
 
 ## Switching between providers
 
@@ -177,8 +202,8 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T01:00:00Z primary
-npx --yes @ooaklee/opencode-model-windows@0.2.2 opencode.jsonc 2026-12-18T06:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T01:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T06:00:00Z primary
 ```
 
 ## Rules
