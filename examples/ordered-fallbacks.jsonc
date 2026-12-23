@@ -1,0 +1,16 @@
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "options": {
+        "models": {
+          "lab/primary": {
+            "timezone": "UTC",
+            "windows": [{ "start": "06:00", "end": "10:00" }],
+            "fallbacks": ["lab/fast#low", "lab/backup"]
+          }
+        }
+      }
+    }
+  ]
+}

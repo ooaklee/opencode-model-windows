@@ -1,10 +1,6 @@
 import { setImmediate } from "node:timers/promises"
-import { label } from "./router.js"
-
-export function sameModel(a, b) {
-  return a && b && a.providerID === b.providerID && a.id === b.id &&
-    (a.variant ?? "default") === (b.variant ?? "default")
-}
+import { localEligibility, planSession } from "./catalogue.js"
+import { label, sameModel } from "./router.js"
 
 export function busy({ time = {} }) {
   return time.busy !== undefined && (time.idle === undefined || time.busy >= time.idle)
@@ -27,7 +23,7 @@ export function sessionQueue() {
 
 // The prompt hook runs before admission. A subsequent prompt can fail, or a user
 // can change models between turns, so the live selection always takes precedence.
-export async function installSessionSwitcher(ctx, router, canUse, now, note, pauses) {
+export async function installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn }) {
   const switching = router.crossProvider && router.sources.length && router.kinds.includes("primary")
   const decisions = sessionQueue()
   const checking = new Set()
@@ -58,6 +54,8 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note, pau
     const session = await ctx.session.get({ sessionID })
     note(sessionID)
     if (busy(session)) return note(sessionID, "Session was busy.")
+    // Queued and busy prompts must not displace the active request.
+    pending.delete(sessionID)
     const current = session.model
     const saved = await ctx.storage.get(key)
     if (saved && !sameModel(current, saved.selected)) {
@@ -67,14 +65,24 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note, pau
     if (!current || await pauses.active(sessionID)) return
 
     const preferred = saved?.preferred ?? current
-    const route = router.route(preferred, now())
-    // A route back within the original provider belongs to the request hook.
+    const date = now()
+    const { route, problem, local, catalogue } = await planSession(ctx, router, date, current, preferred, { prompt: true })
+    function remember(model, choice) {
+      const eligible = choice && localEligibility(router, model, catalogue)
+      pending.set(sessionID, { model, eligible })
+      if (pending.size > 100) pending.delete(pending.keys().next().value)
+    }
+    if (problem) {
+      warn(sessionID, problem)
+      return remember(current, local)
+    }
+    if (!route) return
     const target = route.crossesProvider ? route.target : preferred
-    if (sameModel(current, target)) return
-    // Restoring a pin can also activate a same-provider fallback. Check both
-    // before leaving a working provider, using one snapshot of the catalogue.
-    if (!(await canUse(sessionID, target, route.target))) return
+    if (sameModel(current, target)) return remember(current, route)
 
+    // If the switch is rejected, keep this pin for the matching request.
+    // Do not try a different candidate after the catalogue decision.
+    remember(current)
     // Persist the return route before leaving the current provider. Restoring
     // the original pin needs no new write and can be retried if it fails.
     if (route.crossesProvider) {
@@ -99,6 +107,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note, pau
         try {
           await ctx.session.switchModel({ sessionID, model: target })
           switched = true
+          remember(target, route)
         } catch {
           note(sessionID, "OpenCode rejected the switch.")
           console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
@@ -142,6 +151,9 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note, pau
       // Invalidate the decision immediately, even if the user switches back
       // before the lookup returns. Storage cleanup still runs in session order.
       checking.delete(data.sessionID)
+      if (type === "session.deleted" || !sameModel(data.model, pending.get(data.sessionID)?.model)) {
+        pending.delete(data.sessionID)
+      }
       note(data.sessionID)
       const key = "session:" + data.sessionID
       void serial(data.sessionID, async () => {

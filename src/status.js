@@ -1,7 +1,7 @@
-import { catalogueProblem } from "./catalogue.js"
+import { planSession } from "./catalogue.js"
 import { localSession, pausedUntil } from "./pause.js"
-import { label } from "./router.js"
-import { busy, sameModel } from "./session.js"
+import { label, sameModel } from "./router.js"
+import { busy } from "./session.js"
 
 const display = ref => ref?.providerID && ref.id ? label(ref) : "unknown"
 
@@ -19,29 +19,6 @@ async function lastConfirmed(ctx, session) {
   } catch {
     return undefined
   }
-}
-
-// Mirror the prompt hook's pin change, then any same-provider request substitution.
-async function predict(ctx, router, date, current, preferred, stale, notes) {
-  const route = router.route(preferred, date)
-  const pin = route.crossesProvider ? route.target : preferred
-  if (!sameModel(current, pin)) {
-    if (stale) {
-      notes.push("Manual selection takes precedence on the next prompt.")
-    } else {
-      const problem = await catalogueProblem(ctx, pin, route.target)
-      if (!problem) return route.target
-      notes.push(problem + ". Keeping the current selection.")
-    }
-  }
-
-  // Even if restoration failed, the request hook can route within the current provider.
-  const request = router.route(current, date)
-  if (request.crossesProvider || request.path.length === 1) return current
-  const problem = await catalogueProblem(ctx, request.target)
-  if (!problem) return request.target
-  notes.push(problem + ". Keeping the current selection.")
-  return current
 }
 
 export async function readStatus(ctx, router, sessionID, date, skipped) {
@@ -81,7 +58,9 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
     notes.push("Primary routing disabled.")
     predicted = current
   } else if (preferred) {
-    predicted = await predict(ctx, router, date, current, preferred, stale, notes)
+    const { route, local, problem } = await planSession(ctx, router, date, current, preferred, { stale })
+    if (problem) notes.push(stale ? problem : problem + ". Keeping the current selection.")
+    predicted = route?.target ?? local?.target ?? current
     change = router.nextChange(preferred, date)
   }
 

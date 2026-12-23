@@ -218,3 +218,20 @@ test("the README status demonstration matches the shared schedule example", asyn
   })
   assert.ok(section.includes("\n" + report + "\n"))
 })
+
+test("status predicts the first available alternative through a nested schedule", async () => {
+  const options = {
+    crossProvider: true,
+    models: {
+      "lab/primary": { ...peak, fallbacks: ["lab/middle", "lab/backup#low"] },
+      "lab/middle": { ...peak, fallbacks: ["other/backup#missing", "other/backup#low"] },
+    },
+  }
+  const first = await status({ options })
+  assert.match(first, /^Predicted: other\/backup#low$/m)
+  const second = await status({ options, catalogue: [primary, backup] })
+  assert.match(second, /^Predicted: lab\/backup#low$/m)
+  const exhausted = await status({ options, catalogue: [primary] })
+  assert.match(exhausted, /^Predicted: lab\/primary#high$/m)
+  assert.match(exhausted, /no available fallback/i)
+})

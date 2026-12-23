@@ -15,6 +15,11 @@ export function parseRef(value) {
 export const key = ref => ref.providerID + "/" + ref.id
 export const label = ref => key(ref) + (ref.variant ? "#" + ref.variant : "")
 
+export function sameModel(a, b) {
+  return a && b && a.providerID === b.providerID && a.id === b.id &&
+    (a.variant ?? "default") === (b.variant ?? "default")
+}
+
 function compileSchedules(schedules = {}) {
   if (!schedules || typeof schedules !== "object" || Array.isArray(schedules)) {
     throw new Error("schedules must be an object")
@@ -23,8 +28,8 @@ function compileSchedules(schedules = {}) {
   for (const [name, definition] of Object.entries(schedules)) {
     if (!name.trim()) throw new Error("Schedule name must not be blank")
     try {
-      if (definition && Object.hasOwn(definition, "fallback")) {
-        throw new Error("Set fallback on the model rule")
+      if (definition && (Object.hasOwn(definition, "fallback") || Object.hasOwn(definition, "fallbacks"))) {
+        throw new Error("Set fallback or fallbacks on the model rule")
       }
       compiled.set(name, compileSchedule(definition))
     } catch (error) {
@@ -36,7 +41,7 @@ function compileSchedules(schedules = {}) {
 
 function availabilityFor(rule, schedules) {
   if (!rule || !Object.hasOwn(rule, "schedule")) return compileSchedule(rule)
-  fields(rule, ["schedule", "fallback"], "named rule")
+  fields(rule, ["schedule", "fallback", "fallbacks"], "named rule")
   const { schedule } = rule
   if (typeof schedule !== "string" || !schedule.trim()) throw new Error("Expected a schedule name")
   const available = schedules.get(schedule)
@@ -60,43 +65,68 @@ export function createRouter(options) {
       const source = parseRef(name)
       if (source.variant) throw new Error("Use a model key without a variant")
       const available = availabilityFor(rule, schedules)
-      const fallback = parseRef(rule.fallback)
-      if (!crossProvider && fallback.providerID !== source.providerID) {
+      if (Object.hasOwn(rule, "fallback") === Object.hasOwn(rule, "fallbacks")) {
+        throw new Error("Specify exactly one of fallback or fallbacks")
+      }
+      const refs = Object.hasOwn(rule, "fallback") ? [rule.fallback] : rule.fallbacks
+      if (!Array.isArray(refs) || !refs.length) throw new Error("fallbacks must be a non-empty array")
+      const fallbacks = refs.map(parseRef)
+      if (!crossProvider && fallbacks.some(ref => ref.providerID !== source.providerID)) {
         throw new Error("Fallback must use the same OpenCode provider unless options.crossProvider is true")
       }
-      rules.set(name, { available, fallback, schedule: rule.schedule })
+      rules.set(name, { available, fallbacks, schedule: rule.schedule })
     } catch (error) {
       throw new Error(name + ": " + error.message, { cause: error })
     }
   }
-  for (const start of rules.keys()) {
-    const seen = new Set()
-    let name = start
-    while (rules.has(name)) {
-      if (seen.has(name)) throw new Error("Fallback cycle from " + start + " at " + name)
-      if (seen.size === limit) throw new Error(start + " exceeds the three-hop fallback limit")
-      seen.add(name)
-      name = key(rules.get(name).fallback)
-    }
+
+  // Count edges along a path, never siblings. Validate even branches that
+  // today's schedule or catalogue would skip.
+  const checked = new Map()
+  function validate(name, path) {
+    const rule = rules.get(name)
+    if (!rule) return
+    if (path.includes(name)) throw new Error("Fallback cycle from " + path[0] + " at " + name)
+    if (path.length === limit) throw new Error(path[0] + " exceeds the three-hop fallback limit")
+    // A shared subtree already checked at this depth or deeper is safe.
+    if (checked.get(name) >= path.length) return
+    const next = [...path, name]
+    for (const target of rule.fallbacks) validate(key(target), next)
+    checked.set(name, path.length)
   }
-  function route(source, date, kind = "primary") {
-    let target = source
-    let crossesProvider = false
-    const path = [label(source)]
-    if (enabled.includes(kind)) {
-      let rule = rules.get(key(target))
-      while (rule && !rule.available(date)) {
-        if (rule.fallback.providerID !== target.providerID) {
-          // Never apply a partial chain to a title, compaction or generation request.
-          if (kind !== "primary") return { target: source, path: [label(source)], crossesProvider: false }
-          crossesProvider = true
-        }
-        target = rule.fallback
-        path.push(label(target))
-        rule = rules.get(key(target))
+  for (const name of rules.keys()) validate(name, [])
+
+  function fallbacks(source) {
+    return rules.get(key(source))?.fallbacks ?? []
+  }
+
+  // A scheduled-away model is a waypoint. Only the terminal model and
+  // variant would receive the request, so only those need a catalogue match.
+  function* candidates(source, date, kind = "primary") {
+    if (!enabled.includes(kind)) return
+    const visited = new Set()
+    function* visit(target, path, crossesProvider) {
+      // Shared branches need only their earliest position in each provider mode.
+      const id = (crossesProvider ? "cross:" : "local:") + label(target)
+      if (visited.has(id)) return
+      visited.add(id)
+      const rule = rules.get(key(target))
+      if (!rule || rule.available(date)) {
+        if (path.length > 1) yield { target, path, crossesProvider }
+        return
+      }
+      for (const next of rule.fallbacks) {
+        const cross = crossesProvider || next.providerID !== target.providerID
+        if (cross && kind !== "primary") continue
+        yield* visit(next, [...path, label(next)], cross)
       }
     }
-    return { target, path, crossesProvider }
+    yield* visit(source, [label(source)], false)
+  }
+
+  function route(source, date, kind = "primary") {
+    return candidates(source, date, kind).next().value ??
+      { target: source, path: [label(source)], crossesProvider: false }
   }
   function describe(source, date) {
     const rule = rules.get(key(source))
@@ -113,5 +143,5 @@ export function createRouter(options) {
       if (future.path.at(-1) !== current) return { at, target: future.target }
     }
   }
-  return { route, describe, nextChange, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
+  return { route, candidates, fallbacks, describe, nextChange, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
 }

@@ -1,7 +1,7 @@
-import { createRouter, label } from "./router.js"
+import { createRouter, label, sameModel } from "./router.js"
 import { pauseControl } from "./pause.js"
 import { installSessionSwitcher, sessionQueue } from "./session.js"
-import { catalogueProblem } from "./catalogue.js"
+import { chooseRoute, readCatalogue } from "./catalogue.js"
 import { readStatus } from "./status.js"
 import { statusRpc } from "./rpc.js"
 
@@ -24,24 +24,36 @@ async function setup(ctx, now) {
     if (skipped.size > 100) skipped.delete(skipped.keys().next().value)
   }
 
-  async function canUse(sessionID, ...targets) {
-    const problem = await catalogueProblem(ctx, ...targets)
-    if (!problem) return true
+  function warn(sessionID, problem) {
     note(sessionID, problem)
     console.warn("[" + id + "] " + problem + ". Keeping the current selection.")
-    return false
   }
 
+  // A mixed-provider list is decided at prompt time. Hand only the result
+  // to the first matching primary request, never cache a catalogue or prompt.
+  const pending = new Map()
   const mutations = sessionQueue()
   const pauses = pauseControl(ctx, now, note, mutations)
 
   async function resolve(event) {
-    const { target, path, crossesProvider } = router.route(event.model, now(), event.kind)
-    if (path.length === 1 || crossesProvider) return
     const sessionID = event.kind === "primary" ? event.sessionID : undefined
-    // All request kinds belong to the same pause. A command can arrive
-    // while the catalogue is being read.
-    if (await pauses.active(event.sessionID) || !(await canUse(sessionID, target))) return
+    const date = now()
+    const decision = pending.get(sessionID)
+    pending.delete(sessionID)
+    const matching = decision && sameModel(decision.model, event.model)
+    if (matching && !decision.eligible) return
+    const candidates = [...router.candidates(event.model, date, event.kind)].filter(r => !r.crossesProvider)
+    if (!candidates.length || await pauses.active(event.sessionID)) return
+    let route
+    if (matching) {
+      route = candidates.find(r => decision.eligible.has(label(r.target)))
+      if (!route) return warn(sessionID, "No available fallback model or variant")
+    } else {
+      const choice = chooseRoute(await readCatalogue(ctx), candidates)
+      if (choice.problem) return warn(sessionID, choice.problem)
+      route = choice.route
+    }
+    const { target, path } = route
     await pauses.whenRunning(event.sessionID, () => {
       note(sessionID)
       // The selected model's variant may not exist on the fallback.
@@ -78,7 +90,7 @@ async function setup(ctx, now) {
       const request = await ctx.session.hook("experimental.model.resolve", resolve)
       cleanups.push(() => request.dispose())
     }
-    cleanups.push(await installSessionSwitcher(ctx, router, canUse, now, note, pauses))
+    cleanups.push(await installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn }))
     return dispose
   } catch (error) {
     await dispose()

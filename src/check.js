@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { modelProblem } from "./catalogue.js"
-import { parseRef } from "./router.js"
+import { label, parseRef } from "./router.js"
 
 const validID = id => typeof id === "string" && id.trim().length > 0
 
@@ -37,11 +37,12 @@ export function check(router, options, file) {
   const { models = {}, schedules = {} } = options
   const definitions = [...Object.values(schedules), ...Object.values(models)]
   const windows = definitions.reduce((sum, rule) => sum + (rule.windows?.length ?? 0), 0)
-  console.log(`Routing configuration: ${count(router.sources.length, "rule")}, ${count(windows, "window")}.`)
-  if (!router.sources.length || !router.kinds.length) {
+  const sources = router.sources.map(parseRef)
+  console.log(`Routing configuration: ${count(sources.length, "rule")}, ${count(windows, "window")}.`)
+  if (!sources.length || !router.kinds.length) {
     console.warn("Routing disabled: no model rules or no enabled request kinds.")
-  } else if (!router.kinds.includes("primary") && router.sources.some(name =>
-    parseRef(name).providerID !== parseRef(models[name].fallback).providerID)) {
+  } else if (!router.kinds.includes("primary") && sources.some(source =>
+    router.fallbacks(source).some(target => target.providerID !== source.providerID))) {
     console.warn("Cross-provider routing disabled: include primary in kinds to switch providers.")
   }
   if (!file) {
@@ -51,12 +52,14 @@ export function check(router, options, file) {
 
   // Check every edge, even when today's schedule would never select it.
   const catalogue = readCatalogue(file)
-  const refs = new Set(router.sources)
-  for (const rule of Object.values(models)) refs.add(rule.fallback)
+  const refs = new Map(sources.map(source => [label(source), source]))
+  for (const source of sources) {
+    for (const target of router.fallbacks(source)) refs.set(label(target), target)
+  }
   const problems = []
-  for (const ref of refs) {
-    const problem = modelProblem(catalogue, parseRef(ref))
-    if (problem) problems.push(problem + ": " + ref)
+  for (const [name, ref] of refs) {
+    const problem = modelProblem(catalogue, ref)
+    if (problem) problems.push(problem + ": " + name)
   }
   if (problems.length) throw new Error(problems.join("\n"))
   console.log(`Catalogue checked: ${count(refs.size, "model reference")}.`)

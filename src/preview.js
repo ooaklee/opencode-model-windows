@@ -57,7 +57,7 @@ function previewDate(at) {
   return date
 }
 
-function preview(router, at, kind = "primary") {
+function preview(router, models, at, kind = "primary") {
   const date = previewDate(at)
   if (!router.kinds.includes(kind)) throw new Error("Routing disabled for " + kind)
   if (!router.sources.length) throw new Error("No model schedules configured")
@@ -75,6 +75,8 @@ function preview(router, at, kind = "primary") {
     const ref = parseRef(name)
     const { path } = router.route(ref, date, kind)
     console.log(path.join(" -> ") + (path.length === 1 ? " (unchanged)" : ""))
+    const { fallbacks } = models[name]
+    if (fallbacks) console.log("  Configured fallbacks (availability unverified): " + fallbacks.join(", "))
     const next = router.nextChange(ref, date, kind)
     console.log("  Next change: " + (next ? next.at.toISOString() + " -> " + label(next.target) : "none in the next 8 days"))
   }
@@ -99,7 +101,7 @@ function main(args) {
   const options = readOptions(readFileSync(file, "utf8"))
   const router = createRouter(options)
   if (checking) check(router, options, rest[1])
-  else preview(router, ...rest)
+  else preview(router, options.models, ...rest)
 }
 
 try {
