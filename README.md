@@ -18,8 +18,6 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-These examples target **v0.4.0**. If npm lists an earlier version, use the [Git installation](#using-git) for pause, resume and ordered fallbacks.
-
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
@@ -240,7 +238,7 @@ When the pause ends, the next eligible request follows the current schedule. [Sw
 
 ## Choose an ordered fallback
 
-Use `fallbacks` when you have a second choice. The [ordered fallback example](examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
+Since v0.4.0, you can use `fallbacks` to list models in order of preference. The [ordered fallback example](examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
 
 ```json
 {
