@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Demos by version](https://github.com/ooaklee/opencode-model-windows/blob/acf567a9849b8e5c9266ce7c0a0fa4fec769b839/docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -17,6 +17,8 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 ![Local preview of DeepSeek V4 Pro at 00:59:59 UTC, Z.AI GLM 5.3 at 01:00 and DeepSeek again at 04:00](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/main/docs/cross-provider.gif)
 
 ## Install from npm
+
+These examples use **v0.5.0**. If npm still lists an earlier version, follow the [Git installation instructions](#using-git) to try the terminal panel.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
@@ -36,7 +38,7 @@ Both model IDs start with `omni-route/`. The plugin chooses a model for each req
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "package": "@ooaklee/opencode-model-windows@0.5.0",
       "options": {
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
@@ -74,7 +76,7 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "package": "@ooaklee/opencode-model-windows@0.5.0",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
@@ -104,7 +106,7 @@ Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent defau
 If you prefer to manage the dependency yourself, run this command in the directory containing `opencode.jsonc`.
 
 ```sh
-npm install @ooaklee/opencode-model-windows@0.4.0
+npm install @ooaklee/opencode-model-windows@0.5.0
 ```
 
 In [either configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
@@ -120,7 +122,7 @@ npm ci --ignore-scripts
 cd ..
 ```
 
-Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.4.0` with `node ./opencode-model-windows/src/preview.js`.
+Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.5.0` with `node ./opencode-model-windows/src/preview.js`.
 
 <details>
 <summary>Using the original GitHub release archive</summary>
@@ -141,7 +143,7 @@ This archive predates the npm scope and supports same-provider schedules only. S
 Run `--check` before reloading OpenCode or in CI. It validates all plugin rules without a timestamp. Once installed, the check runs offline, leaves your session unchanged and sends no inference requests.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.4.0 --check opencode.jsonc
+npx --yes @ooaklee/opencode-model-windows@0.5.0 --check opencode.jsonc
 ```
 
 The summary counts model rules and windows. Each named schedule’s windows count once, even if several models share it. The check warns if there are no rules, if `kinds` is empty or if a cross-provider rule cannot run because `primary` is missing. By default it reports that the catalogue was not checked.
@@ -159,7 +161,7 @@ opencode api model.list --param "location[directory]=$PWD" | \
 Run the check locally or use the saved file in CI. The check itself never contacts OpenCode.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.4.0 --check opencode.jsonc --catalogue models.json
+npx --yes @ooaklee/opencode-model-windows@0.5.0 --check opencode.jsonc --catalogue models.json
 ```
 
 For example, this `models.json` supports a rule from `lab/primary` to `lab/backup#fast`.
@@ -180,7 +182,7 @@ The command exits with **0** on success, including warnings, or **1** on error. 
 From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.4.0 opencode.jsonc 2026-12-18T09:45:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.5.0 opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
 ```text
@@ -221,27 +223,13 @@ Next change: 2027-01-08T10:00:00.000Z -> lab/fast
 
 In an open session, choose **Open model windows panel** from the command palette. You can also select `/model-windows-panel` from the slash menu or use `/model-windows panel`. Opening and refreshing the panel leave the selected provider alone and send no prompts. The panel shows the session ID and omits the conversation title and messages.
 
-For a quick demonstration, open the panel in the [example session above](#check-session-status) at 08:32 UTC.
+**New in v0.5.0.** At 08:32 UTC, the schedule predicts `lab/backup`. Pausing keeps the pinned `lab/primary` for the next request. Resuming brings back the scheduled fallback. This example uses a fresh session, so **Last confirmed** stays `unknown` throughout.
 
-```text
-Model windows                                   esc close
-
-Session: ses_example
-Preferred: lab/fast
-Last confirmed: lab/backup-fast
-Predicted: lab/backup-fast
-Next change: 2027-01-08 10:00:00 UTC
-
-> Pause for 30m  ← → duration
-  Refresh
-  Close
-
-↑ ↓ move   Enter select   PgUp/PgDn scroll
-```
+![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/acf567a9849b8e5c9266ce7c0a0fa4fec769b839/docs/terminal-panel.gif)
 
 1. Press **→** to change the pause from 30 minutes to one hour. Use **←** or **→** to cycle through 15 minutes, 30 minutes, one hour and two hours.
 2. Press **Enter** to check the session ID and selection. **Peak rates may apply.** The confirmation starts on **Cancel**. Press **Enter** again to go back without changing anything, or **↓** then **Enter** to pause.
-3. After confirming at 08:32 UTC, the panel shows the pause expiry at 09:32 UTC. The prediction changes to the pinned `lab/fast`. The last confirmed model remains `lab/backup-fast` until another successful response.
+3. After confirming at 08:32 UTC, the panel shows the pause expiry at 09:32 UTC. The prediction changes to the pinned `lab/primary`. Only a successful response can update the last confirmed model.
 4. Choose **Resume routing** and confirm to end the pause early. Press **Esc** or choose **Close** to return to the prompt.
 
 Use **↑** and **↓** or **Tab** and **Shift+Tab** to move the `>` marker. On narrow screens, **Page Up** and **Page Down** scroll the details while the controls stay visible. Choose **Refresh** to check for a new response. The panel refreshes when you switch sessions or reach the displayed boundary. Changing session or selection cancels a pending confirmation.
@@ -275,7 +263,7 @@ Since v0.4.0, you can use `fallbacks` to list models in order of preference. The
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "package": "@ooaklee/opencode-model-windows@0.5.0",
       "options": {
         "models": {
           "lab/primary": {
@@ -308,7 +296,7 @@ Define the weekday windows once in `options.schedules.peak`. Both models use the
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.4.0",
+      "package": "@ooaklee/opencode-model-windows@0.5.0",
       "options": {
         "schedules": {
           "peak": {
@@ -394,8 +382,8 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.4.0 opencode.jsonc 2026-12-18T01:00:00Z primary
-npx --yes @ooaklee/opencode-model-windows@0.4.0 opencode.jsonc 2026-12-18T06:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.5.0 opencode.jsonc 2026-12-18T01:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.5.0 opencode.jsonc 2026-12-18T06:00:00Z primary
 ```
 
 ## Rules
