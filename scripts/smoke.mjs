@@ -9,7 +9,7 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const project = process.env.PLUGIN_DIR ? resolve(process.env.PLUGIN_DIR) : fileURLToPath(new URL('..', import.meta.url))
-const version = '2.2.7'
+const expectedVersion = process.env.OPENCODE_VERSION ?? '2.2.7'
 const requestLog = []
 const sockets = new Set()
 const interrupted = new AbortController()
@@ -36,11 +36,11 @@ async function findBinary() {
       if (error.code !== 'ENOENT' && error.code !== 'EACCES' && error.code !== 'ENOTDIR') throw error
     }
   }
-  throw new Error('OpenCode not found on PATH; set OPENCODE_BIN to the installed 2.2.7 executable (not a version-manager shim).')
+  throw new Error(`OpenCode not found on PATH. Set OPENCODE_BIN to the OpenCode ${expectedVersion} executable.`)
 }
 
 async function assertNoManagedConfig() {
-  // 2.2.7 can load managed config outside HOME/XDG; do not read it or run with it.
+  // OpenCode can load managed config outside HOME/XDG. Refuse to run with it.
   const managed = process.platform === 'darwin'
     ? ['/Library/Application Support/opencode', '/Library/Managed Preferences/ai.opencode.managed.plist',
         join('/Library/Managed Preferences', userInfo().username, 'ai.opencode.managed.plist')]
@@ -224,8 +224,9 @@ async function smoke() {
     }
 
     const installed = await run(binary, ['--version'], paths.work, env, 10_000)
-    assert.equal(installed.stdout.trim().replace(/^opencode v/, ''), version,
-      'Smoke requires the installed OpenCode 2.2.7 executable')
+    const actualVersion = installed.stdout.trim().replace(/^opencode v/, '')
+    assert.equal(actualVersion, expectedVersion, `Expected OpenCode ${expectedVersion}, found ${actualVersion}`)
+    console.log(`Testing OpenCode ${actualVersion}`)
     await access(join(project, 'src', 'index.js'), constants.R_OK)
 
     async function prompt(args, provider, model, variant) {
