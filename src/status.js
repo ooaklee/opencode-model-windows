@@ -1,4 +1,5 @@
 import { catalogueProblem } from "./catalogue.js"
+import { localSession, pausedUntil } from "./pause.js"
 import { label } from "./router.js"
 import { busy, sameModel } from "./session.js"
 
@@ -44,12 +45,9 @@ async function predict(ctx, router, date, current, preferred, stale, notes) {
 }
 
 export async function readStatus(ctx, router, sessionID, date, skipped) {
-  const session = await ctx.session.get({ sessionID })
-  if (session.id !== sessionID || !session.location?.directory ||
-    session.location.directory !== ctx.location?.directory ||
-    session.location.workspaceID !== ctx.location.workspaceID) {
-    return "Session unavailable at this location."
-  }
+  const session = await localSession(ctx, sessionID)
+  if (!session) return "Session unavailable at this location."
+  const expiry = await pausedUntil(ctx, sessionID, date)
   const current = session.model
   const notes = []
   let preferred = current
@@ -76,7 +74,10 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
   const schedule = preferred && router.describe(preferred, date)
   let predicted = preferred
   let change
-  if (!enabled) {
+  if (expiry) {
+    predicted = current
+    notes.unshift("Routing paused until " + new Date(expiry).toISOString() + ". Peak rates may apply.")
+  } else if (!enabled) {
     notes.push("Primary routing disabled.")
     predicted = current
   } else if (preferred) {
@@ -96,7 +97,7 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
       "Local time: " + schedule.local + " " + schedule.timezone,
       "Active window: " + (schedule.excluded ? "none (excluded date)" : schedule.window ?? "none"),
     )
-    if (enabled) lines.push("Next change: " + (change
+    if (enabled && !expiry) lines.push("Next change: " + (change
       ? change.at.toISOString() + " -> " + label(change.target)
       : "none in the next 8 days"))
   } else {

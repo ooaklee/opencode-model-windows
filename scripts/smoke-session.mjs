@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { deadline, withServer } from './smoke-server.mjs'
 
@@ -27,13 +28,17 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
   const options = {
     crossProvider: true,
     schedules: { peak: { timezone: 'UTC', mode: 'block', windows: [{ start: '06:00', end: '10:00' }] } },
-    models: { 'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' } },
+    models: {
+      'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' },
+      'lab/unrelated': { schedule: 'peak', fallback: 'lab/backup' },
+    },
   }
   await writeFile(env.OPENCODE_CONFIG, JSON.stringify({ ...config, plugins: [{ package: fixture, options }] }))
 
   const offset = requestLog.length
   const expected = []
-  await withServer({ binary, cwd, env, signal }, async (url, authorization) => {
+  const server = { binary, cwd, env, signal }
+  function client(url, authorization) {
     async function api(path, method = 'GET', body) {
       const response = await fetch(url + '/api/' + path, {
         method, headers: { authorization, 'content-type': 'application/json' },
@@ -46,14 +51,49 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       }
     }
 
-    async function pin() {
+    async function pin(model = preferred) {
       const session = await api('session', 'POST', {
-        title: 'Schedule smoke', location: { directory: cwd }, model: preferred,
+        title: 'Schedule smoke', location: { directory: cwd }, model,
       })
-      assert.deepEqual(session.model, preferred)
+      assert.deepEqual(session.model, model)
       return 'session/' + session.id
     }
 
+    async function command(session, method, spec, selection) {
+      const input = { sessionID: session.slice('session/'.length), spec, selection }
+      const report = await api('rpc/opencode-model-windows/' + method + '?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
+      assert.doesNotMatch(report, /smoke-turn-|offline-smoke-|smoke-response-/)
+      assert.deepEqual(requestLog.slice(offset), expected)
+      return report
+    }
+    return { api, pin, command }
+  }
+
+  // Only durable storage survives this server restart.
+  const local = { providerID: 'lab', id: 'unrelated', variant: 'high' }
+  const paused = await withServer(server, async (...args) => {
+    const { api, pin, command } = client(...args)
+    // Load the location's plugins before the first command on a fresh server.
+    await api('model?location[directory]=' + encodeURIComponent(cwd))
+    const session = await pin(local)
+    // The catalogue can be ready before OpenCode registers plugin RPCs.
+    // Probe with read-only status, never retry a mutation.
+    const limit = Date.now() + 10_000
+    for (;;) {
+      try {
+        assert.match(await command(session, 'status'), /Selection: lab\/unrelated#high/)
+        break
+      } catch (error) {
+        if (!error.message.includes('rpc.unavailable') || Date.now() >= limit) throw error
+        await delay(100, undefined, { signal })
+      }
+    }
+    assert.match(await command(session, 'pause', 'until 08:30', 'lab/unrelated#high'), /2026-12-18T08:30:00/)
+    return session
+  })
+
+  await withServer(server, async (...args) => {
+    const { api, pin, command } = client(...args)
     async function prompt(session, target, delivery) {
       const marker = 'smoke-turn-' + (expected.length + 1)
       expected.push({
@@ -84,13 +124,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     // The first request spans the boundary. A queued prompt must wait for it
     // and use the existing selection, even though the block has started.
     const session = await pin()
-    async function status() {
-      const input = { sessionID: session.slice('session/'.length) }
-      const report = await api('rpc/opencode-model-windows/status?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
-      assert.doesNotMatch(report, /smoke-turn-|offline-smoke-|smoke-response-/)
-      assert.deepEqual(requestLog.slice(offset), expected)
-      return report
-    }
+    const status = () => command(session, 'status')
     const gate = lab.holdNext()
     try {
       await prompt(session, preferred)
@@ -119,6 +153,17 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await check(session, fallback)
     console.log('PASS: next eligible prompt at 06:00 → other/backup#low')
 
+    await at('08:00:00')
+    assert.match(await command(paused, 'status'), /2026-12-18T08:30:00/)
+    await prompt(paused, local)
+    await check(paused, local)
+    await at('08:30:00')
+    await prompt(paused, { providerID: 'lab', id: 'backup' })
+    await check(paused, local)
+    console.log('PASS: same-provider pause survives restart and expires at 08:30 without changing the pin')
+
+    assert.match(await command(session, 'pause', 'until 10:30', 'lab/primary#high'), /Selection changed/)
+    assert.match(await command(session, 'pause', 'until 10:30', 'other/backup#low'), /Selection: other\/backup#low/)
     await at('09:59:59')
     const changed = await changeVariant()
     // Only a live selection event can distinguish this deliberate reselection
@@ -128,6 +173,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     assert.deepEqual((await api(reselected)).model, fallback)
 
     await at('10:00:00')
+    assert.match(await status(), /Predicted: other\/backup#low/)
+    await prompt(session, fallback)
+    await check(session, fallback)
+    assert.match(await command(session, 'resume'), /resumed/i)
     const report = await status()
     assert.match(report, /Selection: other\/backup#low/)
     assert.match(report, /Preferred: lab\/primary#high/)

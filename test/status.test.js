@@ -59,7 +59,7 @@ async function status({
     storage: {
       async get(key) {
         calls.push(key)
-        return record
+        if (key === "session:" + sessionID) return record
       },
       async set(_, value) {
         writes.push("save")
@@ -81,7 +81,7 @@ async function status({
     const report = await handlers.status({ sessionID })
     assert.deepEqual(writes, delivery === "steer" ? ["save", "switch", "remove"] : [])
     assert.deepEqual({ current, record }, before)
-    assert.ok(calls.every(key => key === sessionID || key === "session:" + sessionID))
+    assert.ok(calls.every(key => key === sessionID || key === "session:" + sessionID || key === "pause:" + sessionID))
     assert.doesNotMatch(report, /secret-|ses_two/)
     return report
   } finally {

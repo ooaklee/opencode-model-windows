@@ -3,17 +3,23 @@ import test from "node:test"
 import { statusRpc } from "../src/rpc.js"
 import tui from "../src/tui.js"
 
-function fixture(status = async () => "Preferred model: lab/primary") {
+function fixture(reply = async () => "Preferred model: lab/primary", confirm = async () => true) {
   const route = { type: "session", sessionID: "ses_one" }
   const calls = []
   const dialogs = []
+  const confirmations = []
+  const model = { providerID: "other", id: "backup", variant: "low" }
   const warnings = []
   let command
   const dispose = tui.setup({
     client: {
       rpc(definition) {
         assert.equal(definition, statusRpc)
-        return { status: (...args) => { calls.push(args); return status() } }
+        const call = name => (...args) => {
+          calls.push([name, ...args])
+          return reply()
+        }
+        return { status: call("status"), pause: call("pause"), resume: call("resume") }
       },
     },
     keymap: {
@@ -23,14 +29,17 @@ function fixture(status = async () => "Preferred model: lab/primary") {
         command = layer.commands[0]
       },
     },
-    data: { session: { get: id => ({ location: { directory: "/project/" + id } }) } },
+    data: { session: { get: id => ({ model, location: { directory: "/project/" + id } }) } },
     ui: {
       router: { current: () => route },
-      dialog: { alert: async options => { dialogs.push(options) } },
+      dialog: {
+        alert: async options => { dialogs.push(options) },
+        confirm: async options => { confirmations.push(options); return confirm() },
+      },
       toast: { show: options => warnings.push(options.message) },
     },
   })
-  return { route, command, calls, dialogs, warnings, dispose }
+  return { route, command, calls, dialogs, warnings, confirmations, model, dispose }
 }
 
 test("the status slash command and palette use the active session and its directory", async () => {
@@ -41,8 +50,8 @@ test("the status slash command and palette use the active session and its direct
   f.route.sessionID = "ses_two"
   await f.command.run()
   assert.deepEqual(f.calls, [
-    [{ sessionID: "ses_one" }, { location: { directory: "/project/ses_one" } }],
-    [{ sessionID: "ses_two" }, { location: { directory: "/project/ses_two" } }],
+    ["status", { sessionID: "ses_one" }, { location: { directory: "/project/ses_one" } }],
+    ["status", { sessionID: "ses_two" }, { location: { directory: "/project/ses_two" } }],
   ])
   assert.deepEqual(f.dialogs.map(d => d.message), ["Preferred model: lab/primary", "Preferred model: lab/primary"])
 })
@@ -72,4 +81,82 @@ test("the status dialog hides server errors and ignores replies after switching 
   pending.dispose()
   await second
   assert.deepEqual(pending.dialogs, [])
+})
+
+test("pause warns about peak rates and shows the active fallback before contacting the server", async () => {
+  for (const spec of ["30m", "2h", "until 10:00"]) {
+    const f = fixture(async () => "Paused until 2027-01-08T10:00:00.000Z")
+    const pending = f.command.run("pause " + spec)
+    assert.deepEqual(f.calls, [])
+    const [prompt] = f.confirmations
+    assert.match(prompt.message, /peak rates/i)
+    assert.match(prompt.message, /other\/backup#low/)
+    assert.ok(prompt.title.includes(spec))
+    if (spec.startsWith("until")) assert.match(prompt.title, /UTC/)
+    await pending
+    assert.deepEqual(f.calls, [
+      ["pause", { sessionID: "ses_one", spec, selection: "other/backup#low" }, { location: { directory: "/project/ses_one" } }],
+    ])
+    assert.match(f.dialogs[0].message, /2027-01-08T10:00:00.000Z/)
+  }
+})
+
+test("resume uses only the active session and never prompts for a new pause", async () => {
+  const f = fixture(async () => "Routing resumed.")
+  f.route.sessionID = "ses_two"
+  await f.command.run(" resume ")
+  assert.deepEqual(f.confirmations, [])
+  assert.deepEqual(f.calls, [
+    ["resume", { sessionID: "ses_two" }, { location: { directory: "/project/ses_two" } }],
+  ])
+  assert.equal(f.dialogs[0].message, "Routing resumed.")
+})
+
+test("cancelling, dismissing or leaving the session while confirming never pauses it", async () => {
+  for (const answer of [false, undefined]) {
+    const f = fixture(undefined, async () => answer)
+    await f.command.run("pause 30m")
+    assert.equal(f.confirmations.length, 1)
+    assert.deepEqual(f.calls, [])
+    assert.deepEqual(f.dialogs, [])
+  }
+
+  for (const leave of [f => { f.route.sessionID = "ses_two" }, f => f.dispose()]) {
+    const f = fixture()
+    const pending = f.command.run("pause 30m")
+    leave(f)
+    await pending
+    assert.deepEqual(f.calls, [])
+    assert.deepEqual(f.dialogs, [])
+  }
+})
+
+test("a confirmation for an earlier selection cannot pause the replacement model", async () => {
+  const f = fixture()
+  const pending = f.command.run("pause 30m")
+  f.model.variant = "high"
+  await pending
+  assert.deepEqual(f.calls, [])
+  assert.match(f.warnings[0], /selection changed/i)
+})
+
+test("invalid commands never display or forward arbitrary input", async () => {
+  const f = fixture()
+  const invalid = ["pause", "pause 0m", "pause -1h", "pause until 24:00", "pause 1h private-input", "resume private-input"]
+  for (const command of invalid) await f.command.run(command)
+  assert.equal(f.warnings.length, invalid.length)
+  assert.doesNotMatch(f.warnings.join(" "), /private-input/)
+  assert.deepEqual(f.confirmations, [])
+  assert.deepEqual(f.calls, [])
+})
+
+test("an unconfirmed mutation does not leak server errors or claim the operation succeeded", async () => {
+  const f = fixture(async () => { throw new Error("private-data") })
+  await f.command.run("pause 30m")
+  await f.command.run("resume")
+  assert.equal(f.dialogs.length, 2)
+  for (const { message } of f.dialogs) {
+    assert.match(message, /check .*status/i)
+    assert.doesNotMatch(message, /private-data|paused|resumed/i)
+  }
 })

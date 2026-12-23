@@ -10,10 +10,26 @@ export function busy({ time = {} }) {
   return time.busy !== undefined && (time.idle === undefined || time.busy >= time.idle)
 }
 
+// Run independent sessions concurrently. A failed operation must not poison
+// the next one for the same session.
+export function sessionQueue() {
+  const pending = new Map()
+  function run(id, task) {
+    const result = (pending.get(id) ?? Promise.resolve()).then(task)
+    const done = result.catch(() => {}).finally(() => {
+      if (pending.get(id) === done) pending.delete(id)
+    })
+    pending.set(id, done)
+    return result
+  }
+  return { run, drain: () => Promise.all(pending.values()) }
+}
+
 // The prompt hook runs before admission. A subsequent prompt can fail, or a user
 // can change models between turns, so the live selection always takes precedence.
-export async function installSessionSwitcher(ctx, router, canUse, now, note) {
-  const pending = new Map()
+export async function installSessionSwitcher(ctx, router, canUse, now, note, pauses) {
+  const switching = router.crossProvider && router.sources.length && router.kinds.includes("primary")
+  const decisions = sessionQueue()
   const checking = new Set()
 
   async function clearRecord(key) {
@@ -48,7 +64,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
       await clearRecord(key)
       return
     }
-    if (!current) return
+    if (!current || await pauses.active(sessionID)) return
 
     const preferred = saved?.preferred ?? current
     const route = router.route(preferred, now())
@@ -74,19 +90,20 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
     let switched = false
     let selectionChanged = false
     try {
-      // Either the catalogue lookup or the write can overlap a manual change.
-      const latest = await ctx.session.get({ sessionID })
-      selectionChanged = !sameModel(current, latest.model)
-      if (selectionChanged) return
-      if (busy(latest) || !checking.has(sessionID) || controller.signal.aborted) return
-      try {
-        await ctx.session.switchModel({ sessionID, model: target })
-        switched = true
-      } catch {
-        note(sessionID, "OpenCode rejected the switch.")
-        console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
-        return
-      }
+      await pauses.whenRunning(sessionID, async () => {
+        // The pause lookup can overlap a new response or a manual selection.
+        // Check the live session last, immediately before dispatch.
+        const latest = await ctx.session.get({ sessionID })
+        selectionChanged = !sameModel(current, latest.model)
+        if (selectionChanged || busy(latest) || !checking.has(sessionID) || controller.signal.aborted) return
+        try {
+          await ctx.session.switchModel({ sessionID, model: target })
+          switched = true
+        } catch {
+          note(sessionID, "OpenCode rejected the switch.")
+          console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
+        }
+      })
     } finally {
       if (selectionChanged || (switched && !route.crossesProvider)) {
         await clearRecord(key)
@@ -94,24 +111,18 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
         await rollback(key, saved)
       }
     }
-    if (router.debug) console.info("[opencode-model-windows] session " + label(current) + " -> " + label(target))
+    if (switched && router.debug) console.info("[opencode-model-windows] session " + label(current) + " -> " + label(target))
   }
 
   // Order selection events and prompt decisions within a session. In particular,
   // process our own model.selected event after the switch has been recorded.
   function serial(sessionID, task) {
-    const work = (pending.get(sessionID) ?? Promise.resolve())
-      .then(task)
+    return decisions.run(sessionID, task)
       .catch(() => console.warn("[opencode-model-windows] Cannot access session or routing state. Check the selection."))
-      .finally(() => {
-        if (pending.get(sessionID) === work) pending.delete(sessionID)
-      })
-    pending.set(sessionID, work)
-    return work
   }
 
   const controller = new AbortController()
-  const prompt = await ctx.session.hook("prompt", async ({ sessionID, delivery }) => {
+  const prompt = switching && await ctx.session.hook("prompt", async ({ sessionID, delivery }) => {
     if (delivery === "queue") return note(sessionID, "Prompt was queued.")
     // Let already dispatched selection events enter this session's queue first.
     await setImmediate()
@@ -125,7 +136,8 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
   // Detect a user switching away and back between prompts, even when the final
   // selection alone looks unchanged. The prompt check also works across restarts.
   async function observe() {
-    const types = ["session.model.selected", "session.deleted"]
+    const types = ["session.deleted"]
+    if (switching) types.push("session.model.selected")
     for await (const { type, data } of ctx.event.subscribe({ types, signal: controller.signal })) {
       // Invalidate the decision immediately, even if the user switches back
       // before the lookup returns. Storage cleanup still runs in session order.
@@ -133,7 +145,9 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
       note(data.sessionID)
       const key = "session:" + data.sessionID
       void serial(data.sessionID, async () => {
-        if (type === "session.deleted") return ctx.storage.remove(key)
+        if (type === "session.deleted") {
+          return Promise.all([ctx.storage.remove(key), pauses.clear(data.sessionID)])
+        }
         const saved = await ctx.storage.get(key)
         if (saved && sameModel(data.previous, saved.selected) && !sameModel(data.model, saved.selected)) {
           await clearRecord(key)
@@ -141,12 +155,12 @@ export async function installSessionSwitcher(ctx, router, canUse, now, note) {
       })
     }
   }
-  const events = observe().catch(() => {
+  const events = ctx.event?.subscribe && observe().catch(() => {
     if (!controller.signal.aborted) console.warn("[opencode-model-windows] Session events unavailable. Checking at prompt time only.")
   })
   return async () => {
     controller.abort()
-    await Promise.all([events, prompt.dispose()])
-    await Promise.all(pending.values())
+    await Promise.all([events, prompt && prompt.dispose()])
+    await decisions.drain()
   }
 }

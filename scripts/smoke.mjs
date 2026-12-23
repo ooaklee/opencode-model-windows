@@ -284,6 +284,7 @@ async function smoke() {
     await prompt(session, 'other', 'secondary', 'manual')
 
     config.providers.lab.models.primary.variants = [variant('high')]
+    config.providers.lab.models.unrelated.variants = [variant('high')]
     config.providers.other.models.backup.variants = [variant('low'), variant('manual')]
     await continuousSession({
       binary, cwd: paths.work, env, signal: interrupted.signal, project, root, config, lab, requestLog,

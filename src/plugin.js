@@ -1,5 +1,6 @@
 import { createRouter, label } from "./router.js"
-import { installSessionSwitcher } from "./session.js"
+import { pauseControl } from "./pause.js"
+import { installSessionSwitcher, sessionQueue } from "./session.js"
 import { catalogueProblem } from "./catalogue.js"
 import { readStatus } from "./status.js"
 import { statusRpc } from "./rpc.js"
@@ -31,22 +32,38 @@ async function setup(ctx, now) {
     return false
   }
 
+  const mutations = sessionQueue()
+  const pauses = pauseControl(ctx, now, note, mutations)
+
   async function resolve(event) {
     const { target, path, crossesProvider } = router.route(event.model, now(), event.kind)
     if (path.length === 1 || crossesProvider) return
     const sessionID = event.kind === "primary" ? event.sessionID : undefined
-    if (!(await canUse(sessionID, target))) return
-    note(sessionID)
-    // Replace the full reference: the selected model's variant may not exist on the fallback.
-    event.model = { ...target }
-    if (router.debug) console.info("[" + id + "] " + event.kind + " " + path.join(" -> "))
+    // All request kinds belong to the same pause. A command can arrive
+    // while the catalogue is being read.
+    if (await pauses.active(event.sessionID) || !(await canUse(sessionID, target))) return
+    await pauses.whenRunning(event.sessionID, () => {
+      note(sessionID)
+      // The selected model's variant may not exist on the fallback.
+      event.model = { ...target }
+      if (router.debug) console.info("[" + id + "] " + event.kind + " " + path.join(" -> "))
+    })
   }
 
   const cleanups = []
-  const dispose = async () => { await Promise.all(cleanups.map(stop => stop())) }
+  const dispose = async () => {
+    await Promise.all(cleanups.map(stop => stop()))
+    await mutations.drain()
+  }
   try {
     if (ctx.rpc?.register) {
       const registration = await ctx.rpc.register(statusRpc, {
+        pause({ sessionID, spec, selection }) {
+          return pauses.change(sessionID, { spec, selection })
+        },
+        resume({ sessionID }) {
+          return pauses.change(sessionID)
+        },
         async status({ sessionID }) {
           try {
             return await readStatus(ctx, router, sessionID, now(), skipped.get(sessionID))
@@ -60,10 +77,8 @@ async function setup(ctx, now) {
     if (router.sources.length && router.kinds.length) {
       const request = await ctx.session.hook("experimental.model.resolve", resolve)
       cleanups.push(() => request.dispose())
-      if (router.crossProvider && router.kinds.includes("primary")) {
-        cleanups.push(await installSessionSwitcher(ctx, router, canUse, now, note))
-      }
     }
+    cleanups.push(await installSessionSwitcher(ctx, router, canUse, now, note, pauses))
     return dispose
   } catch (error) {
     await dispose()
