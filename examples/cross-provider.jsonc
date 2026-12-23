@@ -1,7 +1,7 @@
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.2.2",
+      "package": "@ooaklee/opencode-model-windows@0.3.0",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
