@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Demos by version](https://github.com/ooaklee/opencode-model-windows/blob/acf567a9849b8e5c9266ce7c0a0fa4fec769b839/docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Demos by version](https://github.com/ooaklee/opencode-model-windows/blob/e88dad52126c7f2bbb5374398f2b66c8153537da/docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -225,7 +225,7 @@ In an open session, choose **Open model windows panel** from the command palette
 
 **New in v0.5.0.** At 08:32 UTC, the schedule predicts `lab/backup`. Pausing keeps the pinned `lab/primary` for the next request. Resuming brings back the scheduled fallback. This example uses a fresh session, so **Last confirmed** stays `unknown` throughout.
 
-![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/acf567a9849b8e5c9266ce7c0a0fa4fec769b839/docs/terminal-panel.gif)
+![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](https://raw.githubusercontent.com/ooaklee/opencode-model-windows/e88dad52126c7f2bbb5374398f2b66c8153537da/docs/terminal-panel.gif)
 
 1. Press **→** to change the pause from 30 minutes to one hour. Use **←** or **→** to cycle through 15 minutes, 30 minutes, one hour and two hours.
 2. Press **Enter** to check the session ID and selection. **Peak rates may apply.** The confirmation starts on **Cancel**. Press **Enter** again to go back without changing anything, or **↓** then **Enter** to pause.
