@@ -59,10 +59,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       return 'session/' + session.id
     }
 
-    async function command(session, method, spec, selection) {
-      const input = { sessionID: session.slice('session/'.length), spec, selection }
+    async function command(session, method, spec, selection, expectedPauseUntil) {
+      const input = { sessionID: session.slice('session/'.length), spec, selection, expectedPauseUntil }
       const report = await api('rpc/opencode-model-windows/' + method + '?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
-      assert.doesNotMatch(report, /smoke-turn-|offline-smoke-|smoke-response-/)
+      assert.doesNotMatch(JSON.stringify(report), /smoke-turn-|offline-smoke-|smoke-response-/)
       assert.deepEqual(requestLog.slice(offset), expected)
       return report
     }
@@ -148,6 +148,11 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     const queuedReport = await status()
     assert.match(queuedReport, /Last confirmed: lab\/primary#high/)
     assert.match(queuedReport, /Predicted: other\/backup#low/)
+    assert.deepEqual(await command(session, 'panel'), {
+      selection: 'lab/primary#high', preferred: 'lab/primary#high', confirmed: 'lab/primary#high',
+      predicted: 'other/backup#low', nextChange: '2026-12-18T10:00:00.000Z', pauseUntil: 'none',
+    })
+    assert.deepEqual((await api(session)).model, preferred)
 
     await prompt(session, fallback)
     await check(session, fallback)
@@ -163,7 +168,9 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     console.log('PASS: same-provider pause survives restart and expires at 08:30 without changing the pin')
 
     assert.match(await command(session, 'pause', 'until 10:30', 'lab/primary#high'), /Selection changed/)
-    assert.match(await command(session, 'pause', 'until 10:30', 'other/backup#low'), /Selection: other\/backup#low/)
+    assert.match(await command(session, 'pause', 'until 10:30', 'other/backup#low', 'none'), /Selection: other\/backup#low/)
+    assert.match(await command(session, 'resume', undefined, 'other/backup#low', 'none'), /Pause changed/)
+    assert.equal((await command(session, 'panel')).pauseUntil, '2026-12-18T10:30:00.000Z')
     await at('09:59:59')
     const changed = await changeVariant()
     // Only a live selection event can distinguish this deliberate reselection
@@ -176,7 +183,9 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     assert.match(await status(), /Predicted: other\/backup#low/)
     await prompt(session, fallback)
     await check(session, fallback)
-    assert.match(await command(session, 'resume'), /resumed/i)
+    assert.match(await command(session, 'resume', undefined, 'other/backup#low', '2026-12-18T10:30:00.000Z'), /resumed/i)
+    assert.equal((await command(session, 'panel')).pauseUntil, 'none')
+    console.log('PASS: panel reports routes and pause expiry without requests or provider changes')
     const report = await status()
     assert.match(report, /Selection: other\/backup#low/)
     assert.match(report, /Preferred: lab\/primary#high/)

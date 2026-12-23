@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import test from "node:test"
 import { statusRpc } from "../src/rpc.js"
 import tui from "../src/tui.js"
@@ -10,7 +11,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
   const confirmations = []
   const model = { providerID: "other", id: "backup", variant: "low" }
   const warnings = []
-  let command
+  let command, panel
   const dispose = tui.setup({
     client: {
       rpc(definition) {
@@ -27,6 +28,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
         const layer = factory()
         assert.equal(layer.mode, "global")
         command = layer.commands[0]
+        panel = layer.commands[1]
       },
     },
     data: { session: { get: id => ({ model, location: { directory: "/project/" + id } }) } },
@@ -39,8 +41,27 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
       toast: { show: options => warnings.push(options.message) },
     },
   })
-  return { route, command, calls, dialogs, warnings, confirmations, model, dispose }
+  return { route, command, panel, calls, dialogs, warnings, confirmations, model, dispose }
 }
+
+test("the installed panel view parses without a JSX transform", () => {
+  // OpenCode 2.2.7 skips its Solid transform for modules under node_modules.
+  execFileSync(process.execPath, ["--check", "src/panel-view.js"])
+})
+
+test("the optional panel has a palette entry and unsupported hosts keep the text commands", async () => {
+  const f = fixture()
+  assert.equal(f.panel.palette, true)
+  assert.deepEqual(f.panel.slash, { name: "model-windows-panel" })
+  // Plain Node lacks the optional OpenCode UI runtime. Both panel entry points fail locally.
+  await f.panel.run()
+  await f.command.run("panel")
+  assert.equal(f.warnings.length, 2)
+  for (const warning of f.warnings) assert.match(warning, /Use \/model-windows status/)
+  assert.deepEqual(f.calls, [])
+  await f.command.run("status")
+  assert.equal(f.calls[0][0], "status")
+})
 
 test("the status slash command and palette use the active session and its directory", async () => {
   const f = fixture()

@@ -2,7 +2,7 @@ import { createRouter, label, sameModel } from "./router.js"
 import { pauseControl } from "./pause.js"
 import { installSessionSwitcher, sessionQueue } from "./session.js"
 import { chooseRoute, readCatalogue } from "./catalogue.js"
-import { readStatus } from "./status.js"
+import { readPanel, readStatus } from "./status.js"
 import { statusRpc } from "./rpc.js"
 
 const id = "opencode-model-windows"
@@ -70,11 +70,18 @@ async function setup(ctx, now) {
   try {
     if (ctx.rpc?.register) {
       const registration = await ctx.rpc.register(statusRpc, {
-        pause({ sessionID, spec, selection }) {
-          return pauses.change(sessionID, { spec, selection })
+        pause(input) {
+          return pauses.change("pause", input)
         },
-        resume({ sessionID }) {
-          return pauses.change(sessionID)
+        resume(input) {
+          return pauses.change("resume", input)
+        },
+        async panel(input) {
+          try {
+            return await readPanel(ctx, router, input.sessionID, now())
+          } catch {
+            return null
+          }
         },
         async status({ sessionID }) {
           try {

@@ -32,23 +32,42 @@ const pauseKey = sessionID => "pause:" + sessionID
 // needs no timer or write that could accidentally remove a newer pause.
 export async function pausedUntil(ctx, sessionID, date) {
   if (!sessionID || !ctx.storage) return
-  const end = await ctx.storage.get(pauseKey(sessionID))
+  return activeExpiry(await ctx.storage.get(pauseKey(sessionID)), date)
+}
+
+function activeExpiry(end, date) {
   if (Number.isFinite(end) && end > date.getTime()) return end
 }
 
-async function changePause(ctx, sessionID, pause, now) {
+async function changePause(ctx, action, input, now) {
+  const { sessionID, expectedPauseUntil } = input
   try {
+    let saved
+    if (expectedPauseUntil !== undefined) {
+      // Check ownership before reading storage. A manual model change can
+      // happen during that read, outside our queue, so fetch the pin last.
+      if (!await localSession(ctx, sessionID)) return "Session unavailable at this location."
+      saved = await ctx.storage.get(pauseKey(sessionID))
+    }
     const session = await localSession(ctx, sessionID)
     if (!session) return "Session unavailable at this location."
     const current = session.model ? label(session.model) : "unpinned"
     const selection = "Selection: " + current
-    if (!pause) {
+    if ((action === "pause" || input.selection !== undefined) && current !== input.selection) {
+      return "Selection changed. Run the command again.\n" + selection
+    }
+    // An older panel must not replace or resume a pause set by another client.
+    // Check inside the same session queue as the write.
+    if (expectedPauseUntil !== undefined) {
+      const end = activeExpiry(saved, now())
+      const actual = end ? new Date(end).toISOString() : "none"
+      if (actual !== expectedPauseUntil) return "Pause changed. Check session status."
+    }
+    if (action === "resume") {
       await ctx.storage.remove(pauseKey(sessionID))
       return "Routing resumed. The next eligible request follows the schedule.\n" + selection
     }
-    // The terminal cache can lag behind a completed switch or another client.
-    if (current !== pause.selection) return "Selection changed. Run the pause command again.\n" + selection
-    const end = expiry(pause.spec, now())
+    const end = expiry(input.spec, now())
     if (end === undefined) return "Invalid pause. Use 30m, 2h or until HH:mm with a future time today in UTC."
     await ctx.storage.set(pauseKey(sessionID), end)
     return "Routing paused until " + new Date(end).toISOString() + "\n" + selection + "\nPeak rates may apply."
@@ -73,7 +92,7 @@ export function pauseControl(ctx, now, note, mutations) {
 
   return {
     active,
-    change: (id, pause) => mutations.run(id, () => changePause(ctx, id, pause, now)),
+    change: (action, input) => mutations.run(input.sessionID, () => changePause(ctx, action, input, now)),
     clear: id => mutations.run(id, () => ctx.storage.remove(pauseKey(id))),
     whenRunning: (id, task) => mutations.run(id, async () => {
       if (!(await active(id))) return task()

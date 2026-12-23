@@ -7,6 +7,7 @@ export default {
   setup(ctx) {
     const rpc = ctx.client.rpc(statusRpc)
     let latest = 0
+    let closePanel
 
     function currentSession() {
       const route = ctx.ui.router.current()
@@ -15,27 +16,42 @@ export default {
 
     async function run(input) {
       const request = ++latest
+      closePanel?.()
+      closePanel = undefined
       const action = input?.trim() || "status"
       const spec = action.startsWith("pause ") ? action.slice(6) : undefined
-      if (action !== "status" && action !== "resume" && !validPauseSpec(spec)) {
+      if (action !== "status" && action !== "panel" && action !== "resume" && !validPauseSpec(spec)) {
         ctx.ui.toast.show({
           variant: "warning",
-          message: "Use /model-windows status, pause 30m, pause 2h, pause until 10:00 (UTC) or resume.",
+          message: "Use /model-windows panel, status, pause 30m, pause 2h, pause until 10:00 (UTC) or resume.",
         })
         return
       }
       const sessionID = currentSession()
       const session = sessionID && ctx.data.session.get(sessionID)
-      const directory = session?.location?.directory
+      const { directory, workspaceID } = session?.location ?? {}
       if (!directory) {
         ctx.ui.toast.show({ variant: "warning", message: "Open a session first." })
         return
       }
 
       // A confirmation or server reply may outlive this tab or command.
-      const active = () => request === latest && currentSession() === sessionID &&
-        ctx.data.session.get(sessionID)?.location?.directory === directory
-      const options = { location: { directory } }
+      const active = () => {
+        if (request !== latest || currentSession() !== sessionID) return false
+        const location = ctx.data.session.get(sessionID)?.location
+        return location?.directory === directory && location.workspaceID === workspaceID
+      }
+      if (action === "panel") {
+        // Keep OpenTUI and Solid out of the server and the text commands.
+        try {
+          const { showPanel } = await import("./panel-view.js")
+          if (active()) closePanel = showPanel(ctx, rpc)
+        } catch {
+          if (active()) ctx.ui.toast.show({ variant: "warning", message: "Panel unavailable. Use /model-windows status." })
+        }
+        return
+      }
+      const options = { location: workspaceID ? { directory, workspaceID } : { directory } }
       let message
       try {
         if (spec) {
@@ -75,8 +91,18 @@ export default {
         palette: true,
         slash: { name: "model-windows", arguments: true },
         run,
+      }, {
+        id: "model-windows.panel",
+        title: "Open model windows panel",
+        group: "Session",
+        palette: true,
+        slash: { name: "model-windows-panel" },
+        run: () => run("panel"),
       }],
     }))
-    return () => { latest++ }
+    return () => {
+      latest++
+      closePanel?.()
+    }
   },
 }
