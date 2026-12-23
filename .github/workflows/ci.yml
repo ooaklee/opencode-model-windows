@@ -36,9 +36,19 @@ jobs:
         run: npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 
   smoke:
-    name: Packaged plugin on OpenCode 2.2.7
+    name: Packaged plugin on OpenCode ${{ matrix.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '2.2.7' # Baseline
+            sha256: 89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7
+          - version: '2.6.7' # Pinned stable
+            sha256: 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217
+    env:
+      OPENCODE_VERSION: ${{ matrix.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,13 +62,15 @@ jobs:
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/$archive"
       - name: Verify and extract the supported OpenCode CLI
         working-directory: ${{ runner.temp }}
+        env:
+          OPENCODE_SHA256: ${{ matrix.sha256 }}
         run: |
           curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/anomalyco/opencode/releases/download/v2.2.7/opencode-linux-x64.tar.gz \
+            "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz" \
             --output opencode.tar.gz
-          echo '89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7  opencode.tar.gz' | sha256sum --check
+          printf '%s  opencode.tar.gz\n' "$OPENCODE_SHA256" | sha256sum --check
           tar -xzf opencode.tar.gz opencode
-      - name: Test routing against a local mock provider
+      - name: Test routing against local mock providers
         env:
           OPENCODE_BIN: ${{ runner.temp }}/opencode
           PLUGIN_DIR: ${{ runner.temp }}/consumer/node_modules/@ooaklee/opencode-model-windows
