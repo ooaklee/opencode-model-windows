@@ -30,7 +30,7 @@ body:
     attributes:
       label: Plugin and OpenCode versions
       description: Give the plugin version or commit and the output of `opencode --version`. Mention any unavailable version.
-      placeholder: "opencode-model-windows 0.3.0, OpenCode 2.6.7"
+      placeholder: "opencode-model-windows 0.4.0, OpenCode 2.6.7"
     validations:
       required: true
 
