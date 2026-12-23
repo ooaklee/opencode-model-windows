@@ -44,7 +44,7 @@ export default {
       if (action === "panel") {
         // Keep OpenTUI and Solid out of the server and the text commands.
         try {
-          const { showPanel } = await import("./panel.jsx")
+          const { showPanel } = await import("./panel-view.js")
           if (active()) closePanel = showPanel(ctx, rpc)
         } catch {
           if (active()) ctx.ui.toast.show({ variant: "warning", message: "Panel unavailable. Use /model-windows status." })

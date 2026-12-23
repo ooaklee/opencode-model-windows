@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import test from "node:test"
 import { statusRpc } from "../src/rpc.js"
 import tui from "../src/tui.js"
@@ -43,11 +44,16 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
   return { route, command, panel, calls, dialogs, warnings, confirmations, model, dispose }
 }
 
+test("the installed panel view parses without a JSX transform", () => {
+  // OpenCode 2.2.7 skips its Solid transform for modules under node_modules.
+  execFileSync(process.execPath, ["--check", "src/panel-view.js"])
+})
+
 test("the optional panel has a palette entry and unsupported hosts keep the text commands", async () => {
   const f = fixture()
   assert.equal(f.panel.palette, true)
   assert.deepEqual(f.panel.slash, { name: "model-windows-panel" })
-  // Plain Node has no OpenCode JSX loader. Both panel entry points fail locally.
+  // Plain Node lacks the optional OpenCode UI runtime. Both panel entry points fail locally.
   await f.panel.run()
   await f.command.run("panel")
   assert.equal(f.warnings.length, 2)
