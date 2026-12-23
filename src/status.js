@@ -21,10 +21,11 @@ async function lastConfirmed(ctx, session) {
   }
 }
 
-export async function readStatus(ctx, router, sessionID, date, skipped) {
+async function inspectSession(ctx, router, sessionID, date) {
   const session = await localSession(ctx, sessionID)
-  if (!session) return "Session unavailable at this location."
+  if (!session) return
   const expiry = await pausedUntil(ctx, sessionID, date)
+  const pauseUntil = expiry ? new Date(expiry).toISOString() : "none"
   const current = session.model
   const notes = []
   let preferred = current
@@ -53,7 +54,7 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
   let change
   if (expiry) {
     predicted = current
-    notes.unshift("Routing paused until " + new Date(expiry).toISOString() + ". Peak rates may apply.")
+    notes.unshift("Routing paused until " + pauseUntil + ". Peak rates may apply.")
   } else if (!enabled) {
     notes.push("Primary routing disabled.")
     predicted = current
@@ -64,11 +65,33 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
     change = router.nextChange(preferred, date)
   }
 
+  // Only these display values may leave the server in a panel reply.
+  const summary = {
+    selection: display(current),
+    preferred: display(preferred),
+    confirmed: display(confirmed),
+    predicted: display(predicted),
+    nextChange: change?.at.toISOString() ?? "none",
+    pauseUntil,
+  }
+  return { summary, preferred, schedule, change, notes, showChange: enabled && !expiry }
+}
+
+export async function readPanel(ctx, router, sessionID, date) {
+  if (!sessionID) return null
+  const status = await inspectSession(ctx, router, sessionID, date)
+  return status?.summary ?? null
+}
+
+export async function readStatus(ctx, router, sessionID, date, skipped) {
+  const status = await inspectSession(ctx, router, sessionID, date)
+  if (!status) return "Session unavailable at this location."
+  const { summary, preferred, schedule, change, notes, showChange } = status
   const lines = [
-    "Selection: " + display(current),
-    "Preferred: " + display(preferred),
-    "Last confirmed: " + display(confirmed),
-    "Predicted: " + display(predicted),
+    "Selection: " + summary.selection,
+    "Preferred: " + summary.preferred,
+    "Last confirmed: " + summary.confirmed,
+    "Predicted: " + summary.predicted,
   ]
   if (schedule) {
     lines.push(
@@ -76,8 +99,8 @@ export async function readStatus(ctx, router, sessionID, date, skipped) {
       "Local time: " + schedule.local + " " + schedule.timezone,
       "Active window: " + (schedule.excluded ? "none (excluded date)" : schedule.window ?? "none"),
     )
-    if (enabled && !expiry) lines.push("Next change: " + (change
-      ? change.at.toISOString() + " -> " + label(change.target)
+    if (showChange) lines.push("Next change: " + (change
+      ? summary.nextChange + " -> " + label(change.target)
       : "none in the next 8 days"))
   } else {
     lines.push(preferred ? "Schedule: no rule applies" : "Schedule: unknown")

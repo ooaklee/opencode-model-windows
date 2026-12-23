@@ -5,7 +5,7 @@
 
 Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
 
-[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 **Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
 
@@ -217,6 +217,37 @@ Next change: 2027-01-08T10:00:00.000Z -> lab/fast
 - **Predicted** estimates the next eligible primary request using the current schedule and catalogue. An unpinned session shows `unknown`. The dialogue can explain an unavailable model, a pending restoration or a recent skipped switch. Skip reasons are temporary and disappear on reload.
 - **Next change** follows the preferred model’s schedule up to eight days ahead, just like the offline preview. It shows a scheduled change in UTC. An unavailable target can change the actual route. No request runs at that instant. Provider switches wait for the next eligible prompt.
 
+## Use the terminal panel
+
+In an open session, choose **Open model windows panel** from the command palette. You can also select `/model-windows-panel` from the slash menu or use `/model-windows panel`. Opening and refreshing the panel leave the selected provider alone and send no prompts. The panel shows the session ID and omits the conversation title and messages.
+
+For a quick demonstration, open the panel in the [example session above](#check-session-status) at 08:32 UTC.
+
+```text
+Model windows                                   esc close
+
+Session: ses_example
+Preferred: lab/fast
+Last confirmed: lab/backup-fast
+Predicted: lab/backup-fast
+Next change: 2027-01-08 10:00:00 UTC
+
+> Pause for 30m  ← → duration
+  Refresh
+  Close
+
+↑ ↓ move   Enter select   PgUp/PgDn scroll
+```
+
+1. Press **→** to change the pause from 30 minutes to one hour. Use **←** or **→** to cycle through 15 minutes, 30 minutes, one hour and two hours.
+2. Press **Enter** to check the session ID and selection. **Peak rates may apply.** The confirmation starts on **Cancel**. Press **Enter** again to go back without changing anything, or **↓** then **Enter** to pause.
+3. After confirming at 08:32 UTC, the panel shows the pause expiry at 09:32 UTC. The prediction changes to the pinned `lab/fast`. The last confirmed model remains `lab/backup-fast` until another successful response.
+4. Choose **Resume routing** and confirm to end the pause early. Press **Esc** or choose **Close** to return to the prompt.
+
+Use **↑** and **↓** or **Tab** and **Shift+Tab** to move the `>` marker. On narrow screens, **Page Up** and **Page Down** scroll the details while the controls stay visible. Choose **Refresh** to check for a new response. The panel refreshes when you switch sessions or reach the displayed boundary. Changing session or selection cancels a pending confirmation.
+
+Missing model information appears as `unknown`. If no available fallback can be found, the prediction keeps the current selection. A next change of `none` means there is no predicted boundary in the next eight days. During a pause the panel shows its UTC expiry instead. The panel is optional. If your terminal lacks support, the [status](#check-session-status) and [pause commands](#pause-routing-for-one-session), server plugin and offline preview work independently.
+
 ## Pause routing for one session
 
 Since v0.4.0, you can pause routing without editing shared rules. In an open terminal session, select `/model-windows` from the slash menu. If the command is missing, avoid sending it as a prompt.
@@ -386,7 +417,7 @@ npm test
 npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
-The server plugin has no runtime dependencies. The CLI uses `jsonc-parser` for validation and previews. Use `npm pack` to create a local installable archive.
+The server plugin has no runtime dependencies. The CLI uses `jsonc-parser` for validation and previews. OpenCode supplies OpenTUI and Solid when you open the panel. They are optional peers, so headless installs can omit them. Use `npm pack` to create a local installable archive.
 
 This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712) using the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve).
 
