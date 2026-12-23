@@ -1,0 +1,93 @@
+# Model windows in action
+
+[Back to the guide](../README.md) · [v0.5.0](#v050) · [v0.4.0](#v040) · [v0.3.0](#v030) · [v0.2.2](#v022) · [v0.2.1](#v021) · [v0.2.0](#v020) · [v0.1.0](#v010)
+
+Each demo uses a fixed time in UTC. The previews show which model the plugin would choose. No demo sends a prompt to a live provider.
+
+## v0.5.0
+
+**[Pause and resume from the terminal panel](../README.md#use-the-terminal-panel)**
+
+Open `/model-windows-panel` and press **→** to choose an hour. **Enter** opens the confirmation with **Cancel** selected. Press **↓** then **Enter** to pause. Confirm **Resume routing** to return to the schedule early.
+
+![At 08:32 the prediction changes from lab/backup to lab/primary until 09:32. Resuming immediately restores lab/backup.](terminal-panel.gif)
+
+The walkthrough replays a session captured in OpenCode 2.2.7 with sample models. The key captions show each action. The session ID is a placeholder.
+
+## v0.4.0
+
+**[Pick the first available fallback](../README.md#choose-an-ordered-fallback)**
+
+At 08:32 the same ordered list produces three predictions as the sample catalogue changes. Disable the first choice to use the second. Disable both to keep the selected model.
+
+<details>
+<summary>Watch the catalogue change</summary>
+
+![Session status predicts lab/fast#low, then lab/backup, then lab/primary as choices become unavailable.](ordered-fallbacks.gif)
+
+</details>
+
+## v0.3.0
+
+**[Share a schedule](../README.md#share-a-named-schedule) and [exclude a date](../README.md#skip-public-holidays-and-other-dates)**
+
+Both models use the `peak` schedule. Add `"excludeDates": ["2027-01-01"]` to that schedule to skip both windows on the first Friday of January. The following Friday uses the usual fallbacks.
+
+<details>
+<summary>Compare the two Fridays</summary>
+
+![The configuration check counts two rules and two windows. At 08:32 on 1 January both models stay selected. On 8 January both use fallbacks.](shared-schedule.gif)
+
+</details>
+
+## v0.2.2
+
+**[Catch invalid dates before previewing a route](../README.md#preview-without-sending-a-request)**
+
+The preview rejects 30 February. Correcting the date to Friday 27 February 2026 gives a valid prediction for 08:32.
+
+<details>
+<summary>Watch the date correction</summary>
+
+![The invalid calendar date error disappears after the correction and the preview predicts GLM 5.3.](calendar-check.gif)
+
+</details>
+
+## v0.2.1
+
+**[Follow two weekday windows](../README.md#configuration)**
+
+This documentation release illustrated both provider setups. The OmniRoute example shows the break between the two windows, when DeepSeek handles requests again.
+
+<details>
+<summary>Watch both weekday windows</summary>
+
+![GLM at 01:00, DeepSeek at 04:00, GLM at 06:00 and DeepSeek at 10:00.](weekday-windows.gif)
+
+</details>
+
+## v0.2.0
+
+**[Switch between providers](../README.md#switching-between-providers)**
+
+DeepSeek and Z.AI use separate connections. With provider switching enabled, the next eligible prompt in an idle, pinned session triggers the change. The fallback provider receives the conversation context.
+
+<details>
+<summary>Watch the provider switch</summary>
+
+![DeepSeek before 01:00, Z.AI during the first window and DeepSeek again at 04:00.](cross-provider.gif)
+
+</details>
+
+## v0.1.0
+
+**[Route within a single provider](../README.md#one-provider-omniroute)**
+
+OmniRoute serves both models under one provider ID. The request can use GLM during the second window while the session stays pinned to DeepSeek.
+
+<details>
+<summary>Watch the OmniRoute preview</summary>
+
+![DeepSeek before 06:00, GLM from 06:00 and DeepSeek again at 10:00.](model-windows.gif)
+
+</details>
