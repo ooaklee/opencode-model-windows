@@ -5,11 +5,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
+import { createRouter, parseRef } from "../src/router.js"
 
 const cli = fileURLToPath(new URL("../src/preview.js", import.meta.url))
-const rule = '{"windows":[{"start":"01:00","end":"04:00"}],"fallback":"lab/first"}'
+const defaultRule = { windows: [{ start: "01:00", end: "04:00" }], fallback: "lab/first" }
 
-function preview(t, at, duplicate) {
+function preview(t, at, { duplicate, rule = defaultRule } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "model-windows-preview-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, "opencode.jsonc")
@@ -17,9 +18,9 @@ function preview(t, at, duplicate) {
   "plugins": [
     { "package": "unrelated", "options": { "models": { "lab/primary": "private-value" } } },
     { "package": "@ooaklee/opencode-model-windows", "options": { "models": {
-    "lab/primary": ${rule},
+    "lab/primary": ${JSON.stringify(rule)},
     // "lab/primary" inside a comment is not a key.
-      ${duplicate ? `"${duplicate}": ${rule.replace("lab/first", "lab/second")},` : ""}
+      ${duplicate ? `"${duplicate}": ${JSON.stringify({ ...rule, fallback: "lab/second" })},` : ""}
     } } },
   ],
 }`)
@@ -65,7 +66,7 @@ for (const [at, utc, route] of [
 
 for (const duplicate of ["lab/primary", "lab\\u002fprimary"]) {
   test(`preview reports both locations of a duplicate model key (${duplicate})`, t => {
-    const { status, stdout, stderr } = preview(t, "2026-03-02T01:00:00Z", duplicate)
+    const { status, stdout, stderr } = preview(t, "2026-03-02T01:00:00Z", { duplicate })
     assert.equal(status, 1)
     assert.equal(stdout, "")
     assert.match(stderr, /duplicate/i)
@@ -75,3 +76,32 @@ for (const duplicate of ["lab/primary", "lab\\u002fprimary"]) {
     assert.doesNotMatch(stderr, /lab\/(first|second)/)
   })
 }
+
+test("preview and runtime switch at both local midnights of an excluded date", t => {
+  const rule = {
+    timezone: "Asia/Kolkata",
+    windows: [{ start: "22:00", end: "04:00" }],
+    excludeDates: ["2027-01-01"],
+    fallback: "lab/first",
+  }
+  const router = createRouter({ models: { "lab/primary": rule } })
+  const source = parseRef("lab/primary")
+  for (const [at, current, next, target] of [
+    ["2026-12-31T18:29:59Z", "lab/primary -> lab/first", "2026-12-31T18:30:00.000Z", "lab/primary"],
+    ["2026-12-31T18:30:00Z", "lab/primary (unchanged)", "2027-01-01T18:30:00.000Z", "lab/first"],
+  ]) {
+    const { status, stdout, stderr } = preview(t, at, { rule })
+    assert.equal(status, 0, stderr)
+    assert.deepEqual(stdout.trimEnd().split("\n").slice(1), [current, `  Next change: ${next} -> ${target}`])
+    assert.deepEqual(router.route(source, new Date(next)).target, parseRef(target))
+  }
+})
+
+test("preview rejects an impossible exclusion before showing any routes", t => {
+  const rule = { ...defaultRule, excludeDates: ["2027-02-29"] }
+  const { status, stdout, stderr } = preview(t, "2027-01-01T01:00:00Z", { rule })
+  assert.equal(status, 1)
+  assert.equal(stdout, "")
+  assert.match(stderr, /excludeDates/)
+  assert.doesNotMatch(stderr, /unknown option|lab\/first/i)
+})

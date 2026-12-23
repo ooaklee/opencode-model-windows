@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import { getNodeValue, parseTree, printParseErrorCode } from "jsonc-parser"
 import { createRouter, parseRef } from "./router.js"
+import { isCalendarDate } from "./schedule.js"
 
 // Match the parser's last-value behaviour for properties outside the model map.
 function property(node, name) {
@@ -47,10 +48,7 @@ function previewDate(at) {
   const match = /^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(at)
   if (!match) throw new Error("Use an ISO timestamp with Z or an offset")
   // Check the written day before the offset can move it across midnight.
-  const day = new Date(match[1] + "T00:00:00Z")
-  if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== match[1]) {
-    throw new Error("Invalid calendar date " + match[1])
-  }
+  if (!isCalendarDate(match[1])) throw new Error("Invalid calendar date " + match[1])
   // A space would select Node's legacy date parser and allow invalid offsets.
   const date = new Date(at.replace(" ", "T"))
   if (!Number.isFinite(+date)) throw new Error("Invalid time or UTC offset")

@@ -43,6 +43,23 @@ test("the npm guide matches both bundled configurations and their provider bound
   }
 })
 
+test("the README exclusion skips both windows on one Friday only", () => {
+  const readme = readFileSync("README.md", "utf8")
+  const section = readme.split(/^## Skip public holidays and other dates$/m)[1]?.split(/^## /m)[0]
+  const snippet = section?.match(/^```json\n([\s\S]*?)\n```/m)
+  assert.ok(snippet, "Missing date exclusion example")
+  const rule = JSON.parse(snippet[1])
+  const source = "omni-route/ds/deepseek-v4-pro"
+  const { options } = example("examples/opencode.jsonc")
+  assert.deepEqual(rule, { ...options.models[source], excludeDates: ["2027-01-01"] })
+  const router = createRouter({ models: { [source]: rule } })
+  for (const time of ["01:00", "06:00"]) {
+    const target = day => router.route(parseRef(source), new Date(`2027-01-${day}T${time}:00Z`)).target
+    assert.deepEqual(target("01"), parseRef(source))
+    assert.deepEqual(target("08"), parseRef(rule.fallback))
+  }
+})
+
 test("the README and bundled examples pin the package version from the manifest", () => {
   const { name, version } = JSON.parse(readFileSync("package.json", "utf8"))
   const spec = name + "@" + version

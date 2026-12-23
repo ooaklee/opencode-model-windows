@@ -155,6 +155,25 @@ test("busy and queued prompts cannot switch or restore until the next idle promp
   assert.deepEqual(f.sessions.one.model, a)
 })
 
+test("an excluded date restores the preferred variant on the first eligible prompt after local midnight", async t => {
+  const rule = {
+    timezone: "Asia/Shanghai",
+    windows: [{ days: ["fri"], start: "22:00", end: "04:00" }],
+    excludeDates: ["2026-12-19"],
+    fallback: "zai/glm#low",
+  }
+  const f = await fixture(t, { models: { "deepseek/pro": rule } })
+  f.time("15:59:59")
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, b)
+  f.time("16:00") // Saturday midnight in Shanghai, still Friday in UTC.
+  await f.prompt("one", "queue")
+  assert.deepEqual(f.sessions.one.model, b)
+  await f.prompt()
+  assert.deepEqual(f.sessions.one.model, a)
+  assert.equal(f.store.size, 0)
+})
+
 test("rechecks activity and the live selection after a slow catalogue lookup", async t => {
   const f = await fixture(t)
   f.ctx.model.list = async () => {

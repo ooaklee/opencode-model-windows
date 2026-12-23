@@ -26,7 +26,7 @@ Replace the model IDs in your chosen example with ones from your OpenCode catalo
 
 Both examples use GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek V4 Pro handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
 
-[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. **The plugin repeats both windows every weekday, including holidays.** To skip a holiday, temporarily remove that weekday from both `days` lists and reload OpenCode. Restore the weekday and reload afterwards.
+[DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. Both examples repeat every weekday. You can [exclude specific dates](#skip-public-holidays-and-other-dates) without changing the weekday lists.
 
 #### One provider (OmniRoute)
 
@@ -153,6 +153,29 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
 Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. From v0.2.2, the preview rejects impossible dates and duplicate model keys in the same `options.models` object before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. Either error returns a non-zero exit code.
 
 Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
+
+## Skip public holidays and other dates
+
+Add `excludeDates` alongside `windows` in a model rule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar. If you use v0.2.2, switch to the [Git installation](#using-git) before adding this field.
+
+For example, replace the rule for `omni-route/ds/deepseek-v4-pro` in the [OmniRoute configuration](#one-provider-omniroute) with the following rule.
+
+```json
+{
+  "mode": "block",
+  "timezone": "UTC",
+  "excludeDates": ["2027-01-01"],
+  "windows": [
+    { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+    { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+  ],
+  "fallback": "omni-route/zai/glm-5.3"
+}
+```
+
+On Friday 1 January 2027, both windows keep DeepSeek. On Friday 8 January, both use GLM again. Exclusions apply only to that rule and never repeat automatically. **The preferred model can still incur charges.**
+
+In both `block` and `allow` modes, the exclusion covers the entire date in the rule’s time zone. A 22:00–04:00 `block` window stops routing away at midnight when the excluded date begins. Normal evaluation resumes at the following midnight, even during an overnight window. For switches between providers, restoration waits for the next eligible prompt.
 
 ## Switching between providers
 
