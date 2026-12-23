@@ -212,10 +212,14 @@ We tested the npm tarball on Apple silicon and in Linux x64 containers under emu
 
 | OpenCode CLI | Role | macOS arm64 | Linux x64 (emulated) |
 | --- | --- | --- | --- |
-| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | Baseline | 13/13 passed | 13/13 passed |
-| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | Pinned stable release | 13/13 passed | 13/13 passed |
+| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | Baseline | 21/21 prompts passed | 21/21 prompts passed |
+| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | Pinned stable release | 21/21 prompts passed | 21/21 prompts passed |
 
-Each prompt must reach the expected provider and model exactly once. The checks cover same-provider routing, cross-provider switching, restoration of the original variant after restart and manual selection. Results apply to the versions shown.
+The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart.
+
+A separate scenario keeps one OpenCode server running with a fixed 06:00–10:00 UTC window. Only the plugin’s test clock advances. A response starts on `lab/primary#high` at 05:59:59. A prompt queued at 06:00 waits for that response and uses the same model. The next eligible prompt switches to `other/backup#low`. At 10:00, the next prompt restores the original pin.
+
+Two more sessions check manual changes. One keeps a different variant after the window ends. In the other, the user switches away from `#low` and back to it between prompts. The plugin must respect that choice even though the final selection looks identical to the automatic fallback.
 
 On macOS or Linux, run `npm run smoke` with OpenCode 2.2.7 on your path. To test another version, set `OPENCODE_VERSION` to the expected version and `OPENCODE_BIN` to the absolute path of its executable. The test checks the CLI version before sending any prompts.
 

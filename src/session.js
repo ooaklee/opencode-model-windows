@@ -12,7 +12,7 @@ function busy({ time }) {
 
 // The prompt hook runs before admission. A subsequent prompt can fail, or a user
 // can change models between turns, so the live selection always takes precedence.
-export async function installSessionSwitcher(ctx, router, canUse) {
+export async function installSessionSwitcher(ctx, router, canUse, now) {
   const pending = new Map()
   const checking = new Set()
 
@@ -50,7 +50,7 @@ export async function installSessionSwitcher(ctx, router, canUse) {
     if (!current) return
 
     const preferred = saved?.preferred ?? current
-    const route = router.route(preferred, new Date())
+    const route = router.route(preferred, now())
     // A route back within the original provider belongs to the request hook.
     const target = route.crossesProvider ? route.target : preferred
     if (sameModel(current, target)) return
