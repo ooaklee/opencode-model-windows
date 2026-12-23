@@ -32,6 +32,91 @@ test("a date exclusion stops a fallback chain at the excluded rule and preserves
   assert.deepEqual(router.route(source, new Date("2027-01-02T06:00Z")).target, parseRef(c))
 })
 
+test("two models share weekday windows and reload together without sharing fallback variants", () => {
+  const days = ["mon", "tue", "wed", "thu", "fri"]
+  const peak = { windows: [{ days, start: "01:00", end: "04:00" }, { days, start: "06:00", end: "10:00" }] }
+  const models = {
+    "lab/fast": { schedule: "peak", fallback: "lab/backup-fast#low" },
+    "lab/pro": { schedule: "peak", fallback: "lab/backup-pro#high" },
+  }
+  const load = () => createRouter({ schedules: { peak }, models })
+  const router = load()
+  peak.windows[0].start = "02:00"
+  const reloaded = load()
+  for (const [name, { fallback }] of Object.entries(models)) {
+    const model = parseRef(name)
+    const at = time => new Date(`2027-01-08T${time}:00Z`)
+    for (const time of ["01:00", "06:00"]) {
+      assert.deepEqual(router.route(model, at(time)).target, parseRef(fallback))
+    }
+    for (const time of ["04:00", "05:00", "10:00"]) {
+      assert.equal(router.route(model, at(time)).target, model)
+    }
+    assert.equal(router.route(model, new Date("2027-01-09T01:00Z")).target, model)
+    assert.equal(reloaded.route(model, at("01:00")).target, model)
+    assert.deepEqual(reloaded.route(model, at("02:00")).target, parseRef(fallback))
+  }
+})
+
+test("named and inline rules agree on overnight hours and exclusions in the schedule's time zone", () => {
+  const night = {
+    timezone: "Asia/Shanghai", mode: "allow", excludeDates: ["2027-01-01"],
+    windows: [{ days: ["thu"], start: "22:00", end: "04:00" }],
+  }
+  const router = createRouter({ schedules: { night }, models: {
+    [a]: { schedule: "night", fallback: c },
+    [b]: { ...night, fallback: c },
+  } })
+  for (const name of [a, b]) {
+    const model = parseRef(name)
+    const target = at => router.route(model, new Date(at)).target
+    assert.equal(target("2026-12-24T19:59Z"), model) // Friday 03:59 in Shanghai
+    assert.deepEqual(target("2026-12-24T20:00Z"), parseRef(c))
+    assert.equal(target("2026-12-31T20:00Z"), model) // Excluded Friday
+    assert.deepEqual(target("2027-01-01T16:00Z"), parseRef(c)) // Saturday midnight
+  }
+})
+
+test("named schedules preserve provider, cycle and hop checks across mixed rules", () => {
+  const schedules = { peak: { windows: [{ start: "01:00", end: "04:00" }] } }
+  const named = fallback => ({ schedule: "peak", fallback })
+  const build = models => createRouter({ schedules, models })
+  assert.throws(() => build({ [a]: named("other/model") }), /same OpenCode provider/)
+  assert.throws(() => build({ [a]: named(b), [b]: always(a) }), /cycle/)
+  assert.throws(() => build({
+    "p/a": named("p/b"), "p/b": always("p/c"), "p/c": named("p/d"), "p/d": always("p/e"),
+  }), /three-hop/)
+})
+
+test("all named schedules are validated at setup, even unused definitions", () => {
+  const windows = [{ start: "01:00", end: "04:00" }]
+  for (const schedules of [null, [], "peak"]) {
+    assert.throws(() => createRouter({ schedules }), /schedules must be an object/)
+  }
+  for (const invalid of [
+    null, [], {}, { windows, "": true }, { windows: [] }, { windows, timezone: "Invalid/Zone" },
+    { windows, excludeDates: ["2027-02-29"] }, { windows, fallback: "lab/other" },
+    { windows, schedule: "peak" }, { windows, mode: "sometimes" },
+  ]) {
+    assert.throws(() => createRouter({ schedules: { peak: { windows }, broken: invalid } }), /broken/)
+  }
+  assert.throws(() => createRouter({ schedules: { " ": { windows } } }), /schedule name/i)
+})
+
+test("a named rule requires an existing schedule, its own fallback and no timing overrides", () => {
+  const windows = [{ start: "01:00", end: "04:00" }]
+  const configure = rule => createRouter({ schedules: { peak: { windows } }, models: { "lab/pro": rule } })
+  const rule = { schedule: "peak", fallback: "lab/backup" }
+  for (const schedule of ["missing", "constructor", "", " ", true, null, ["peak"]]) {
+    assert.throws(() => configure({ ...rule, schedule }), /lab\/pro: .*schedule/i)
+  }
+  assert.throws(() => configure({ ...rule, schedule: "missing" }), /lab\/pro: .*missing/)
+  assert.throws(() => configure({ schedule: "peak" }), /lab\/pro: /)
+  for (const field of ["windows", "timezone", "mode", "excludeDates"]) {
+    assert.throws(() => configure({ ...rule, [field]: null }), new RegExp("lab/pro: .*" + field))
+  }
+})
+
 test("reject ambiguous or unsupported routes before registering any hook", () => {
   for (const bad of ["/a", "p/", "p/a//b", "p/a#", "p/a##b", "p/a b", "no-provider"]) {
     assert.throws(() => parseRef(bad))
