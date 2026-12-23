@@ -5,7 +5,7 @@ import { getNodeValue, parseTree, printParseErrorCode } from "jsonc-parser"
 import { createRouter, parseRef } from "./router.js"
 import { isCalendarDate } from "./schedule.js"
 
-// Match the parser's last-value behaviour for properties outside the model map.
+// Match the parser's last-value behaviour outside model and schedule maps.
 function property(node, name) {
   if (node?.type !== "object") return
   return node.children.findLast(prop => prop.children[0].value === name)?.children[1]
@@ -29,13 +29,14 @@ function readOptions(text) {
   if (matches.length !== 1 || !options) throw new Error("Expected one opencode-model-windows package with options")
 
   // Inspect decoded keys before getNodeValue collapses duplicates.
-  const models = property(options, "models")
-  if (models?.type === "object") {
+  for (const label of ["model", "schedule"]) {
+    const map = property(options, label + "s")
+    if (map?.type !== "object") continue
     const seen = new Map()
-    for (const entry of models.children) {
+    for (const entry of map.children) {
       const { value, offset } = entry.children[0]
       if (seen.has(value)) {
-        throw new Error(`Duplicate model key ${JSON.stringify(value)} at ${position(text, seen.get(value))} and ${position(text, offset)}`)
+        throw new Error(`Duplicate ${label} key ${JSON.stringify(value)} at ${position(text, seen.get(value))} and ${position(text, offset)}`)
       }
       seen.set(value, offset)
     }

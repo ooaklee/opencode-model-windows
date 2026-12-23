@@ -1,0 +1,23 @@
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.3.0",
+      "options": {
+        "schedules": {
+          "peak": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ]
+          }
+        },
+        "models": {
+          "lab/fast": { "schedule": "peak", "fallback": "lab/backup-fast" },
+          "lab/pro": { "schedule": "peak", "fallback": "lab/backup-pro" }
+        }
+      }
+    }
+  ]
+}

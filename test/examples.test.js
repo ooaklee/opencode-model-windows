@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { parse } from "jsonc-parser"
@@ -43,6 +44,21 @@ test("the npm guide matches both bundled configurations and their provider bound
   }
 })
 
+test("the named schedule in the README matches the bundled example and its preview", () => {
+  const file = "examples/named-schedules.jsonc"
+  const readme = readFileSync("README.md", "utf8")
+  const section = readme.split(/^## Share a named schedule$/m)[1]?.split(/^## /m)[0]
+  assert.ok(section, "Missing named schedule example")
+  const snippet = section.match(/^```json\n([\s\S]*?)\n```/m)
+  assert.ok(snippet, "Missing named schedule configuration")
+  assert.deepEqual(JSON.parse(snippet[1]), { plugins: [example(file)] })
+
+  const args = ["src/preview.js", file, "2027-01-08T06:00:00Z", "primary"]
+  assert.ok(section.includes("node " + args.join(" ")))
+  const output = execFileSync(process.execPath, args, { encoding: "utf8" })
+  assert.equal(section.match(/^```text\n([\s\S]*?)```/m)?.[1], output)
+})
+
 test("the README exclusion skips both windows on one Friday only", () => {
   const readme = readFileSync("README.md", "utf8")
   const section = readme.split(/^## Skip public holidays and other dates$/m)[1]?.split(/^## /m)[0]
@@ -63,7 +79,7 @@ test("the README exclusion skips both windows on one Friday only", () => {
 test("the README and bundled examples pin the package version from the manifest", () => {
   const { name, version } = JSON.parse(readFileSync("package.json", "utf8"))
   const spec = name + "@" + version
-  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc"]) {
+  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc", "examples/named-schedules.jsonc"]) {
     assert.equal(example(file).package, spec, file)
   }
   const readme = readFileSync("README.md", "utf8")

@@ -18,13 +18,13 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ## Install from npm
 
-These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use date exclusions.
+These examples target **v0.3.0**. If npm lists an earlier version, follow the [Git installation](#using-git) to use named schedules and date exclusions.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
 
-Replace the model IDs in your chosen example with ones from your OpenCode catalogue.
+Replace the model IDs in your chosen example with ones from your OpenCode catalogue. If several models use the same hours, [share a named schedule](#share-a-named-schedule).
 
 Both examples use GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek V4 Pro handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
 
@@ -152,13 +152,61 @@ omni-route/ds/deepseek-v4-pro -> omni-route/zai/glm-5.3
   Next change: 2026-12-18T10:00:00.000Z -> omni-route/ds/deepseek-v4-pro
 ```
 
-Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. From v0.2.2, the preview rejects impossible dates and duplicate model keys in the same `options.models` object before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. Either error returns a non-zero exit code.
+Use a valid calendar date and include `Z` or a UTC offset, for example `2024-02-29T23:30:00-02:00`. The preview rejects impossible dates, duplicate model keys in `options.models` and duplicate schedule names in `options.schedules` before showing any routes. For duplicates, it reports both locations as one-based line and column numbers. All these errors return a non-zero exit code.
 
 Omit the timestamp and request kind to check the current time for a primary request. The preview reads one file and looks ahead eight days. It does not query the live model catalogue. To check which model served a real request, enable `options.debug` and inspect the assistant message.
 
+## Share a named schedule
+
+Define the weekday windows once in `options.schedules.peak`. Both models use their own fallback from 01:00 to 04:00 and 06:00 to 10:00 UTC. Change either window and run `opencode reload` to update both models.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.3.0",
+      "options": {
+        "schedules": {
+          "peak": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "01:00", "end": "04:00" },
+              { "days": ["mon", "tue", "wed", "thu", "fri"], "start": "06:00", "end": "10:00" }
+            ]
+          }
+        },
+        "models": {
+          "lab/fast": { "schedule": "peak", "fallback": "lab/backup-fast" },
+          "lab/pro": { "schedule": "peak", "fallback": "lab/backup-pro" }
+        }
+      }
+    }
+  ]
+}
+```
+
+You can mix inline rules and named schedules in `options.models`. For a shared schedule, set only `schedule` and `fallback` on each model. The name must match exactly. Each fallback can include its own `#variant`. Switching providers still requires `crossProvider: true`.
+
+Keep `mode`, `timezone`, `windows` and `excludeDates` on the schedule. The plugin rejects per-model timing overrides and schedules that reference other schedules.
+
+From the Git checkout, preview the [bundled example](https://github.com/ooaklee/opencode-model-windows/blob/main/examples/named-schedules.jsonc) offline at the start of Friday’s second window. Replace the sample `lab` model IDs before using them in OpenCode.
+
+```sh
+node src/preview.js examples/named-schedules.jsonc 2027-01-08T06:00:00Z primary
+```
+
+```text
+Schedule preview at 2027-01-08T06:00:00.000Z (primary, catalogue not checked)
+lab/fast -> lab/backup-fast
+  Next change: 2027-01-08T10:00:00.000Z -> lab/fast
+lab/pro -> lab/backup-pro
+  Next change: 2027-01-08T10:00:00.000Z -> lab/pro
+```
+
 ## Skip public holidays and other dates
 
-From v0.3.0, add `excludeDates` alongside `windows` in a model rule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar.
+From v0.3.0, add `excludeDates` alongside `windows` in an inline rule or a named schedule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar.
 
 For example, replace the rule for `omni-route/ds/deepseek-v4-pro` in the [OmniRoute configuration](#one-provider-omniroute) with the following rule.
 
@@ -175,7 +223,7 @@ For example, replace the rule for `omni-route/ds/deepseek-v4-pro` in the [OmniRo
 }
 ```
 
-On Friday 1 January 2027, both windows keep DeepSeek. On Friday 8 January, both use GLM again. Exclusions apply only to that rule and never repeat automatically. **The preferred model can still incur charges.**
+On Friday 1 January 2027, both windows keep DeepSeek. On Friday 8 January, both use GLM again. Exclusions on a named schedule apply to every model using it. Dates never repeat automatically. **The preferred model can still incur charges.**
 
 In both `block` and `allow` modes, the exclusion covers the entire date in the rule’s time zone. A 22:00–04:00 `block` window stops routing away at midnight when the excluded date begins. Normal evaluation resumes at the following midnight, even during an overnight window. For switches between providers, restoration waits for the next eligible prompt.
 
@@ -208,9 +256,9 @@ npx --yes @ooaklee/opencode-model-windows@0.3.0 opencode.jsonc 2026-12-18T06:00:
 
 ## Rules
 
-- Keys are exact `provider/model` references. Nested model IDs are preserved. One rule applies to all variants of that model. A fallback may append `#variant`. Otherwise the original variant is dropped on a switch.
+- Keys in `options.models` are exact `provider/model` references. Nested model IDs are preserved. One rule applies to all variants of that model. A fallback may append `#variant`. Otherwise the original variant is dropped on a switch.
 - With `options.crossProvider` omitted or false, both references must have the same provider ID. For example, OmniRoute can switch between `omni-route/ds/…` and `omni-route/zai/…` per request without changing the session selection.
-- `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule requires a non-empty `windows` array and a fallback.
+- `block` (default) routes away inside any window. `allow` routes away outside all windows. Omit the rule to leave a model unchanged. Each rule needs a `fallback` and either a non-empty `windows` array or a named `schedule`.
 - Times are local HH:mm in an IANA time zone (default UTC). The start is inclusive, the end exclusive. Equal endpoints mean the entire local day. A Friday 22:00–04:00 window includes early Saturday. Omit days for every day. Repeated local minutes during a DST change match twice and skipped minutes never match.
 - Another scheduled model can be a fallback. Up to three hops are allowed. Invalid windows or time zones, cycles and excessively long chains cause setup to fail. Validate with the preview before enabling.
 - `options.kinds` defaults to `["primary", "compaction"]`. You can include `"title"` and `"generate"` or use an empty array to disable all routing. Set `options.debug` to true to log substitutions.

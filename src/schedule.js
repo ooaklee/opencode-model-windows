@@ -4,7 +4,7 @@ const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 export function fields(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(label + " must be an object")
   const unknown = Object.keys(value).find(key => !allowed.includes(key))
-  if (unknown) throw new Error(label + ": unknown option " + unknown)
+  if (unknown !== undefined) throw new Error(label + ": unknown option " + (unknown || '""'))
 }
 
 function minute(value) {

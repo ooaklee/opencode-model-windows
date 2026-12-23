@@ -24,8 +24,11 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     import { createPlugin } from ${JSON.stringify(plugin)}
     export default createPlugin(() => new Date(readFileSync(${JSON.stringify(clock)}, 'utf8')))
   `)
-  const rule = { timezone: 'UTC', mode: 'block', windows: [{ start: '06:00', end: '10:00' }], fallback: 'other/backup#low' }
-  const options = { crossProvider: true, models: { 'lab/primary': rule } }
+  const options = {
+    crossProvider: true,
+    schedules: { peak: { timezone: 'UTC', mode: 'block', windows: [{ start: '06:00', end: '10:00' }] } },
+    models: { 'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' } },
+  }
   await writeFile(env.OPENCODE_CONFIG, JSON.stringify({ ...config, plugins: [{ package: fixture, options }] }))
 
   const offset = requestLog.length
