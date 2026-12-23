@@ -33,7 +33,11 @@ async function fixture(t, options = {}) {
     },
     storage: {
       get: async key => structuredClone(store.get(key)),
-      set: async (key, value) => store.set(key, structuredClone(value)),
+      set: async (key, value) => {
+        // OpenCode 2.2.7 backs plugin storage with a NOT NULL column.
+        if (value === null) throw new Error("Null storage value")
+        store.set(key, structuredClone(value))
+      },
       remove: async key => store.delete(key),
     },
     session: {
@@ -224,21 +228,36 @@ test("an unavailable target or catalogue warns and keeps the selection, includin
   assert.deepEqual(f.sessions.one.model, a)
 })
 
-test("a rejected switch never claims a manual fallback and a rejected restore can be retried", async t => {
+for (const cleanup of ["succeeds", "fails"]) {
+  test(`a rejected switch never claims a manual fallback when record deletion ${cleanup}`, async t => {
+    const f = await fixture(t)
+    const fail = async () => { throw new Error("private details") }
+    const reject = t.mock.method(f.ctx.session, "switchModel", fail)
+    const remove = cleanup === "fails" && t.mock.method(f.ctx.storage, "remove", fail)
+    await f.prompt()
+    assert.deepEqual(f.sessions.one.model, a)
+    assert.equal(f.warnings.mock.callCount(), 1)
+    assert.doesNotMatch(JSON.stringify(f.warnings.mock.calls), /private details/)
+    reject.mock.restore()
+    if (remove) remove.mock.restore()
+    await f.ctx.session.switchModel({ sessionID: "one", model: b })
+    await f.restart()
+    f.time("10:00")
+    await f.prompt()
+    assert.deepEqual(f.switches.map(({ model }) => model), [b])
+    assert.deepEqual(f.sessions.one.model, b)
+  })
+}
+
+test("a rejected restore can be retried", async t => {
   const f = await fixture(t)
   const switchModel = f.ctx.session.switchModel
-  const fail = async () => { throw new Error("private details") }
-  f.ctx.session.switchModel = fail
-  await f.prompt()
-  assert.equal(f.store.size, 0)
-  assert.deepEqual(f.sessions.one.model, a)
-  f.ctx.session.switchModel = switchModel
   await f.prompt()
   f.time("10:00")
-  f.ctx.session.switchModel = fail
+  f.ctx.session.switchModel = async () => { throw new Error("private details") }
   await f.prompt()
   assert.equal(f.store.size, 1)
-  assert.equal(f.warnings.mock.callCount(), 2)
+  assert.equal(f.warnings.mock.callCount(), 1)
   assert.doesNotMatch(JSON.stringify(f.warnings.mock.calls), /private details/)
   f.ctx.session.switchModel = switchModel
   await f.prompt()
@@ -277,11 +296,13 @@ test("the primary resolve hook cannot switch providers during an active tool loo
   assert.equal(f.switches.length, 0)
 })
 
+const chain = { models: {
+  "deepseek/pro": { windows: [window], fallback: "zai/glm#low" },
+  "zai/glm": { windows: [{ start: "07:00", end: "08:00" }], fallback: "other/model" },
+} }
+
 test("a changing fallback chain keeps the original preference across provider changes", async t => {
-  const f = await fixture(t, { models: {
-    "deepseek/pro": { windows: [window], fallback: "zai/glm#low" },
-    "zai/glm": { windows: [{ start: "07:00", end: "08:00" }], fallback: "other/model" },
-  } })
+  const f = await fixture(t, chain)
   await f.prompt()
   f.time("07:00")
   await f.prompt()
@@ -294,20 +315,77 @@ test("a changing fallback chain keeps the original preference across provider ch
   assert.equal(f.store.size, 0)
 })
 
-test("storage failures warn without replaying a prompt or leaking the underlying error", async t => {
-  const f = await fixture(t)
-  const read = f.ctx.storage.get
+for (const failure of ["write", "switch"]) {
+  test(`a failed ${failure} between fallbacks preserves the original pin across restart`, async t => {
+    const f = await fixture(t, chain)
+    await f.prompt()
+    f.time("07:00")
+    const fail = async () => { throw new Error("unavailable") }
+    const fault = failure === "write"
+      ? t.mock.method(f.ctx.storage, "set", fail)
+      : t.mock.method(f.ctx.session, "switchModel", fail)
+    await f.prompt()
+    fault.mock.restore()
+    assert.deepEqual(f.sessions.one.model, b)
+    await f.restart()
+    f.time("10:00")
+    await f.prompt()
+    assert.deepEqual(f.switches.map(({ model }) => model), [b, a])
+  })
+}
+
+test("a failed chain rollback does not claim the rejected target after a manual switch", async t => {
+  const f = await fixture(t, chain)
+  await f.prompt()
+  f.time("07:00")
   const fail = async () => { throw new Error("private details") }
-  f.ctx.storage.get = fail
+  const reject = t.mock.method(f.ctx.session, "switchModel", async () => {
+    f.ctx.storage.set = fail
+    throw new Error("private details")
+  })
+  const { set } = f.ctx.storage
   await f.prompt()
-  assert.equal(f.switches.length, 0)
-  f.ctx.storage.get = read
-  f.ctx.storage.set = fail
+  reject.mock.restore()
+  f.ctx.storage.set = set
+  assert.deepEqual(f.sessions.one.model, b)
+  assert.doesNotMatch(JSON.stringify(f.warnings.mock.calls), /private details/)
+  await f.ctx.session.switchModel({ sessionID: "one", model: c })
+  await f.restart()
+  f.time("10:00")
   await f.prompt()
-  assert.equal(f.switches.length, 1)
+  assert.deepEqual(f.switches.map(({ model }) => model), [b, c])
+})
+
+for (const method of ["get", "set"]) {
+  test(`storage.${method} failure leaves the original pin intact and warns without leaking details`, async t => {
+    const f = await fixture(t)
+    const fault = t.mock.method(f.ctx.storage, method, async () => { throw new Error("private details") })
+    await f.prompt()
+    fault.mock.restore()
+    assert.deepEqual(f.sessions.one.model, a)
+    assert.ok(f.warnings.mock.callCount() > 0)
+    assert.doesNotMatch(f.warnings.mock.calls.flatMap(call => call.arguments).join(" "), /private details/)
+    await f.restart()
+    f.time("10:00")
+    await f.prompt()
+    assert.deepEqual(f.switches, [])
+    assert.deepEqual(f.sessions.one.model, a)
+    assert.equal(f.store.size, 0)
+  })
+}
+
+test("a manual selection during a slow storage write cancels the pending switch", async t => {
+  const f = await fixture(t)
+  const { set } = f.ctx.storage
+  f.ctx.storage.set = async (...args) => {
+    await f.ctx.session.switchModel({ sessionID: "one", model: c })
+    await setImmediate()
+    return set(...args)
+  }
+  await f.prompt()
+  f.ctx.storage.set = set
+  assert.deepEqual(f.switches.map(({ model }) => model), [c])
   assert.equal(f.store.size, 0)
-  assert.ok(f.warnings.mock.callCount() >= 2)
-  assert.doesNotMatch(JSON.stringify(f.warnings.mock.calls.map(call => call.arguments)), /private details/)
 })
 
 test("restoration waits for both the pinned model and its same-provider fallback", async t => {

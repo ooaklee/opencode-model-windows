@@ -15,6 +15,28 @@ function busy({ time }) {
 export async function installSessionSwitcher(ctx, router, canUse) {
   const pending = new Map()
   const checking = new Set()
+
+  async function clearRecord(key) {
+    try {
+      await ctx.storage.remove(key)
+    } catch {
+      // Invalidate the record even if deletion fails. OpenCode 2.2.7
+      // requires a non-null value, so use false for an unowned selection.
+      await ctx.storage.set(key, false)
+    }
+  }
+
+  async function rollback(key, saved) {
+    if (!saved) return clearRecord(key)
+    try {
+      await ctx.storage.set(key, saved)
+    } catch {
+      // Never leave the rejected target recorded as our active fallback.
+      await clearRecord(key)
+      console.warn("[opencode-model-windows] Could not preserve the previous fallback. Check the session selection.")
+    }
+  }
+
   async function apply(sessionID) {
     const key = "session:" + sessionID
     const session = await ctx.session.get({ sessionID })
@@ -22,7 +44,7 @@ export async function installSessionSwitcher(ctx, router, canUse) {
     const current = session.model
     const saved = await ctx.storage.get(key)
     if (saved && !sameModel(current, saved.selected)) {
-      await ctx.storage.remove(key)
+      await clearRecord(key)
       return
     }
     if (!current) return
@@ -36,26 +58,38 @@ export async function installSessionSwitcher(ctx, router, canUse) {
     // before leaving a working provider, using one snapshot of the catalogue.
     if (!(await canUse(target, route.target))) return
 
-    // The catalogue lookup can overlap a manual selection or a new turn.
-    const latest = await ctx.session.get({ sessionID })
-    if (!sameModel(current, latest.model)) {
-      if (saved) await ctx.storage.remove(key)
-      return
-    }
-    if (busy(latest) || !checking.has(sessionID) || controller.signal.aborted) return
-    try {
-      await ctx.session.switchModel({ sessionID, model: target })
-    } catch {
-      console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
-      return
+    // Persist the return route before leaving the current provider. Restoring
+    // the original pin needs no new write and can be retried if it fails.
+    if (route.crossesProvider) {
+      try {
+        await ctx.storage.set(key, { preferred, selected: target })
+      } catch {
+        console.warn("[opencode-model-windows] Could not save the preferred model. Keeping the current selection.")
+        return
+      }
     }
 
-    // Only claim a switch acknowledged by OpenCode. Store neither prompts nor credentials.
+    let switched = false
+    let selectionChanged = false
     try {
-      if (route.crossesProvider) await ctx.storage.set(key, { preferred, selected: target })
-      else await ctx.storage.remove(key)
-    } catch {
-      console.warn("[opencode-model-windows] Session switched, but could not save its state. Check the selection manually.")
+      // Either the catalogue lookup or the write can overlap a manual change.
+      const latest = await ctx.session.get({ sessionID })
+      selectionChanged = !sameModel(current, latest.model)
+      if (selectionChanged) return
+      if (busy(latest) || !checking.has(sessionID) || controller.signal.aborted) return
+      try {
+        await ctx.session.switchModel({ sessionID, model: target })
+        switched = true
+      } catch {
+        console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
+        return
+      }
+    } finally {
+      if (selectionChanged || (switched && !route.crossesProvider)) {
+        await clearRecord(key)
+      } else if (!switched && route.crossesProvider) {
+        await rollback(key, saved)
+      }
     }
     if (router.debug) console.info("[opencode-model-windows] session " + label(current) + " -> " + label(target))
   }
@@ -98,7 +132,7 @@ export async function installSessionSwitcher(ctx, router, canUse) {
         if (type === "session.deleted") return ctx.storage.remove(key)
         const saved = await ctx.storage.get(key)
         if (saved && sameModel(data.previous, saved.selected) && !sameModel(data.model, saved.selected)) {
-          await ctx.storage.remove(key)
+          await clearRecord(key)
         }
       })
     }

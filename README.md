@@ -166,7 +166,7 @@ With the [two-provider configuration](#two-providers-deepseek-and-zai), the sess
 
 The plugin checks the schedule when you send a prompt to an idle session. A switch changes the visible selection and persists across restarts. Busy sessions, explicitly queued prompts and unpinned sessions do not trigger a switch. Neither tool steps nor background requests trigger provider changes. If the window ends during a response, restoration waits for the next eligible prompt.
 
-The plugin stores only the preferred and selected model references in OpenCode's plugin storage for that session.
+Before switching providers, the plugin saves the preferred model and variant along with the intended fallback in OpenCode’s plugin storage for that session. If it cannot save them, it warns you and keeps the current selection. If OpenCode rejects the switch, the plugin rolls back the change to the saved selection. If storage also fails during rollback, check the session model manually. The plugin never stores prompts or credentials.
 
 Changing the model or variant manually cancels a pending restoration. The plugin checks the live selection before each switch. If OpenCode misses a selection event and you switch away and back to the identical fallback between prompts, the plugin cannot detect the intervening change. A session that started on GLM has nothing to restore. If you disable the plugin while a fallback is selected, reselect your preferred model manually.
 
