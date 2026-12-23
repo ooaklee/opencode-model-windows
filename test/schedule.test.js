@@ -2,9 +2,49 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import { compileSchedule } from "../src/schedule.js"
+import { createRouter, parseRef } from "../src/router.js"
 
 // Fixed UTC instants (Date.UTC, months are 0-based).
 const at = (y, m, d, h = 0, min = 0, s = 0, ms = 0) => new Date(Date.UTC(y, m - 1, d, h, min, s, ms))
+
+test("status describes a named overnight window and the local date that interrupts it", () => {
+  const router = createRouter({
+    schedules: { night: {
+      timezone: "Asia/Shanghai", excludeDates: ["2027-01-01"],
+      windows: [{ days: ["thu", "fri"], start: "22:00", end: "04:00" }],
+    } },
+    models: { "lab/primary": { schedule: "night", fallback: "lab/backup#low" } },
+  })
+  const source = parseRef("lab/primary#high")
+  const before = at(2026, 12, 31, 15, 59, 59, 999)
+  const midnight = at(2026, 12, 31, 16)
+  assert.deepEqual(router.describe(source, before), {
+    name: "night", timezone: "Asia/Shanghai", local: "2026-12-31 23:59", window: "22:00–04:00", excluded: false,
+  })
+  assert.deepEqual(router.nextChange(source, before), { at: midnight, target: source })
+  assert.deepEqual(router.describe(source, midnight), {
+    name: "night", timezone: "Asia/Shanghai", local: "2027-01-01 00:00", window: undefined, excluded: true,
+  })
+  const resume = at(2027, 1, 1, 16)
+  assert.deepEqual(router.nextChange(source, midnight), { at: resume, target: parseRef("lab/backup#low") })
+  assert.equal(router.describe(source, resume).window, "22:00–04:00")
+})
+
+test("status distinguishes an inactive inline rule, a missing rule and no upcoming change", () => {
+  const router = createRouter({ models: {
+    "lab/primary": { windows: [{ start: "06:00", end: "10:00" }], fallback: "lab/backup" },
+    "lab/backup": { windows: [{ start: "00:00", end: "00:00" }], fallback: "lab/other#high" },
+  } })
+  const source = parseRef("lab/primary")
+  const date = at(2027, 1, 8, 5, 59)
+  assert.deepEqual(router.describe(source, date), {
+    name: undefined, timezone: "UTC", local: "2027-01-08 05:59", window: undefined, excluded: false,
+  })
+  assert.deepEqual(router.nextChange(source, date), { at: at(2027, 1, 8, 6), target: parseRef("lab/other#high") })
+  assert.equal(router.nextChange(source, date, "title"), undefined)
+  assert.equal(router.describe(parseRef("lab/other"), date), undefined)
+  assert.equal(router.nextChange(parseRef("lab/backup"), date), undefined)
+})
 
 // Reference calendar dates (all Wed Jun 10 2026 unless noted):
 // 2026-06-10 Wed, 2026-06-11 Thu, 2026-06-12 Fri, 2026-06-13 Sat,

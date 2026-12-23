@@ -1,18 +1,18 @@
 import { setImmediate } from "node:timers/promises"
 import { label } from "./router.js"
 
-function sameModel(a, b) {
+export function sameModel(a, b) {
   return a && b && a.providerID === b.providerID && a.id === b.id &&
     (a.variant ?? "default") === (b.variant ?? "default")
 }
 
-function busy({ time }) {
+export function busy({ time = {} }) {
   return time.busy !== undefined && (time.idle === undefined || time.busy >= time.idle)
 }
 
 // The prompt hook runs before admission. A subsequent prompt can fail, or a user
 // can change models between turns, so the live selection always takes precedence.
-export async function installSessionSwitcher(ctx, router, canUse, now) {
+export async function installSessionSwitcher(ctx, router, canUse, now, note) {
   const pending = new Map()
   const checking = new Set()
 
@@ -40,7 +40,8 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
   async function apply(sessionID) {
     const key = "session:" + sessionID
     const session = await ctx.session.get({ sessionID })
-    if (busy(session)) return
+    note(sessionID)
+    if (busy(session)) return note(sessionID, "Session was busy.")
     const current = session.model
     const saved = await ctx.storage.get(key)
     if (saved && !sameModel(current, saved.selected)) {
@@ -56,7 +57,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
     if (sameModel(current, target)) return
     // Restoring a pin can also activate a same-provider fallback. Check both
     // before leaving a working provider, using one snapshot of the catalogue.
-    if (!(await canUse(target, route.target))) return
+    if (!(await canUse(sessionID, target, route.target))) return
 
     // Persist the return route before leaving the current provider. Restoring
     // the original pin needs no new write and can be retried if it fails.
@@ -64,6 +65,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
       try {
         await ctx.storage.set(key, { preferred, selected: target })
       } catch {
+        note(sessionID, "Could not save the preferred model.")
         console.warn("[opencode-model-windows] Could not save the preferred model. Keeping the current selection.")
         return
       }
@@ -81,6 +83,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
         await ctx.session.switchModel({ sessionID, model: target })
         switched = true
       } catch {
+        note(sessionID, "OpenCode rejected the switch.")
         console.warn("[opencode-model-windows] Could not switch session to " + label(target) + ". Check the session selection.")
         return
       }
@@ -109,7 +112,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
 
   const controller = new AbortController()
   const prompt = await ctx.session.hook("prompt", async ({ sessionID, delivery }) => {
-    if (delivery === "queue") return
+    if (delivery === "queue") return note(sessionID, "Prompt was queued.")
     // Let already dispatched selection events enter this session's queue first.
     await setImmediate()
     if (controller.signal.aborted) return
@@ -127,6 +130,7 @@ export async function installSessionSwitcher(ctx, router, canUse, now) {
       // Invalidate the decision immediately, even if the user switches back
       // before the lookup returns. Storage cleanup still runs in session order.
       checking.delete(data.sessionID)
+      note(data.sessionID)
       const key = "session:" + data.sessionID
       void serial(data.sessionID, async () => {
         if (type === "session.deleted") return ctx.storage.remove(key)
