@@ -1,7 +1,7 @@
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.5.0",
+      "package": "@ooaklee/opencode-model-windows@0.5.1",
       "options": {
         "models": {
           "lab/primary": {

@@ -23,7 +23,7 @@ function check(t, options, catalogue) {
   writeFileSync(join(cwd, "opencode.jsonc"), `{
     // Ignore unrelated settings.
     "provider": { "lab": { "options": { "apiKey": "private-config" } } },
-    "plugins": [{ "package": "@ooaklee/opencode-model-windows@0.5.0", "options": ${json} },],
+    "plugins": [{ "package": "@ooaklee/opencode-model-windows@0.5.1", "options": ${json} },],
   }`)
   const args = [cli, "--check", "opencode.jsonc"]
   if (catalogue !== undefined) {

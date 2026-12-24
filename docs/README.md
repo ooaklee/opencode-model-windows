@@ -1,8 +1,23 @@
 # Model windows in action
 
-[Back to the guide](../README.md) · [v0.5.0](#v050) · [v0.4.0](#v040) · [v0.3.0](#v030) · [v0.2.2](#v022) · [v0.2.1](#v021) · [v0.2.0](#v020) · [v0.1.0](#v010)
+[Back to the guide](../README.md) · [v0.5.1](#v051) · [v0.5.0](#v050) · [v0.4.0](#v040) · [v0.3.0](#v030) · [v0.2.2](#v022) · [v0.2.1](#v021) · [v0.2.0](#v020) · [v0.1.0](#v010)
 
 Each demo uses a fixed time in UTC. The previews show which model the plugin would choose. No demo sends a prompt to a live provider.
+
+## v0.5.1
+
+**[Share a weekday schedule across two models](../examples/omniroute-peak.jsonc)**
+
+This documentation update shows how to use one [named schedule](../README.md#share-a-named-schedule) with two different fallbacks through OmniRoute. The plugin routes primary requests to GLM from 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday. DeepSeek handles new requests between and after the windows.
+
+![DeepSeek Flash routes to GLM 5.3 Flash and DeepSeek V4 Pro routes to GLM 5.4 during both windows.](routing-preview.gif)
+
+<details>
+<summary>See the schedule and both model rules</summary>
+
+![The two model rules share the peak schedule and specify different GLM fallbacks.](schedule-walkthrough.gif)
+
+</details>
 
 ## v0.5.0
 
