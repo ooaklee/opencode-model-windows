@@ -7,11 +7,12 @@ import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import baseline from './opencode-baseline.json' with { type: 'json' }
 import { deadline, killGroup } from './smoke-server.mjs'
 import { continuousSession } from './smoke-session.mjs'
 
 const project = process.env.PLUGIN_DIR ? resolve(process.env.PLUGIN_DIR) : fileURLToPath(new URL('..', import.meta.url))
-const expectedVersion = process.env.OPENCODE_VERSION ?? '2.2.7'
+const expectedVersion = process.env.OPENCODE_VERSION ?? baseline.version
 const requestLog = []
 const sockets = new Set()
 const interrupted = new AbortController()
