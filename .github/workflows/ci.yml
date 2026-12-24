@@ -93,7 +93,8 @@ jobs:
         if: env.ROLE == 'Baseline'
         run: |
           jq -er '
-            if (.version | test("^[0-9]+[.][0-9]+[.][0-9]+\\z")) and (.sha256 | test("^[a-f0-9]{64}\\z"))
+            if (.version | type == "string" and test("^(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}\\z"))
+              and (.sha256 | type == "string" and test("^[a-f0-9]{64}\\z"))
             then "OPENCODE_VERSION=\(.version)", "OPENCODE_SHA256=\(.sha256)"
             else error("Invalid OpenCode baseline version or SHA-256 checksum")
             end
