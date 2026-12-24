@@ -454,7 +454,7 @@ Two more sessions check manual changes. One keeps a different variant after the 
 
 #### Reproduce a CI run locally
 
-On macOS or Linux, run `npm run smoke` from the checkout with OpenCode 2.2.7 on your path to test the baseline. To see which other versions CI would select today, query [OpenCode releases](https://github.com/anomalyco/opencode/releases). The command prints a JSON array of `version` and `sha256` pairs for Linux x64. If a release lacks a usable archive or checksum, its entry contains an `error` and only that version’s job fails.
+On macOS or Linux, run `npm run smoke` from the checkout with OpenCode 2.2.7 on your path to test the baseline. To see which other versions CI would select today, query [OpenCode releases](https://github.com/anomalyco/opencode/releases). Each JSON entry lists a version and either its Linux x64 SHA-256 checksum or an error. Missing archives, invalid checksums and conflicting digests fail only the affected version’s job. The command uses `GH_TOKEN` if set. Anonymous requests can reach GitHub’s rate limit after several runs.
 
 ```sh
 node scripts/opencode-releases.mjs

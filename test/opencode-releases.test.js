@@ -130,3 +130,25 @@ test("a broken future release leaves the stable v2 job runnable", async () => {
     { version: "3.0.0", error: "Missing opencode-linux-x64.tar.gz" },
   ])
 })
+
+test("all matching archives must agree, even within one release", async () => {
+  const other = { ...asset, digest: "sha256:" + "b".repeat(64) }
+  for (const assets of [[asset, other], [other, asset]]) {
+    assert.deepEqual(await discover(release("v2.6.7", { assets })), [
+      { version: "2.6.7", error: "Conflicting release digests" },
+    ])
+  }
+})
+
+test("equivalent hex digests agree across releases and duplicate archives", async () => {
+  const upper = { ...asset, digest: "sha256:" + sha256.toUpperCase() }
+  const result = await discover(release("v2.6.7", { assets: [upper, asset] }), release("v2.6.7"))
+  assert.deepEqual(result, [{ version: "2.6.7", sha256 }])
+})
+
+test("an invalid digest alongside a valid duplicate is a metadata error", async () => {
+  const invalid = release("v2.6.7", { assets: [{ ...asset, digest: null }] })
+  const [result] = await discover(release("v2.6.7"), invalid)
+  assert.match(result.error, /Invalid SHA-256/)
+  assert.equal(result.sha256, undefined)
+})

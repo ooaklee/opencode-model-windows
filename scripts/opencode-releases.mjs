@@ -23,18 +23,21 @@ export async function discoverReleases(fetchPage = githubPage) {
     const { releases, hasNext } = await fetchPage(page)
     if (!Array.isArray(releases)) throw new Error(`Invalid OpenCode releases page ${page}`)
     for (const release of releases) {
-      if (release.draft !== false || release.prerelease !== false || !release.published_at) continue
+      if (release?.draft !== false || release.prerelease !== false || !release.published_at) continue
       const match = tag.exec(release.tag_name)
       if (!match) continue
       const [major, minor, patch] = match.slice(1).map(Number)
       if (major < 2 || ![major, minor, patch].every(Number.isSafeInteger)) continue
       const version = release.tag_name.slice(1)
-      const asset = release.assets?.find(item => item.name === assetName && item.state === "uploaded")
+      const assets = Array.isArray(release.assets) ? release.assets : []
+      const digests = assets
+        .filter(item => item?.name === assetName && item.state === "uploaded")
+        .map(item => item.digest)
       const current = latest.get(major)
       if (!current || minor > current.minor || (minor === current.minor && patch > current.patch)) {
-        latest.set(major, { minor, patch, version, asset })
-      } else if (version === current.version && asset?.digest !== current.asset?.digest) {
-        current.conflict = true
+        latest.set(major, { minor, patch, version, digests })
+      } else if (version === current.version) {
+        current.digests.push(...digests)
       }
     }
     if (!hasNext) break
@@ -48,12 +51,15 @@ export async function discoverReleases(fetchPage = githubPage) {
     .map(target)
 }
 
-function target({ version, asset, conflict }) {
-  if (conflict) return { version, error: "Conflicting release digests" }
-  if (!asset) return { version, error: `Missing ${assetName}` }
-  const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest)
-  if (!digest) return { version, error: `Invalid SHA-256 digest for ${assetName}` }
-  return { version, sha256: digest[1] }
+function target({ version, digests }) {
+  if (!digests.length) return { version, error: `Missing ${assetName}` }
+  if (!digests.every(value => typeof value === "string" && /^sha256:[a-f0-9]{64}$/i.test(value))) {
+    return { version, error: `Invalid SHA-256 digest for ${assetName}` }
+  }
+  const unique = new Set(digests.map(value => value.toLowerCase()))
+  if (unique.size > 1) return { version, error: "Conflicting release digests" }
+  const [digest] = unique
+  return { version, sha256: digest.slice("sha256:".length) }
 }
 
 if (process.argv[1] === import.meta.filename) {
