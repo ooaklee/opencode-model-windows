@@ -5,12 +5,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,21 +37,54 @@ jobs:
       - name: Preview the example schedule offline
         run: npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 
+  discover:
+    name: Discover stable OpenCode releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      releases: ${{ steps.select.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: select
+        name: Select the latest stable CLI per major
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases=$(node scripts/opencode-releases.mjs)
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          if [[ "$releases" == '[]' ]]; then
+            echo 'Only the pinned baseline was selected.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Selected releases (in addition to the baseline): $releases"
+          fi
+      - name: Report discovery failure
+        if: failure()
+        run: |
+          echo 'OpenCode release discovery failed. The fixed baseline runs independently.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "::warning::OpenCode release discovery failed. Dynamic compatibility tests skipped."
+          fi
+
   smoke:
-    name: Packaged plugin on OpenCode ${{ matrix.version }}
+    name: Packaged plugin on OpenCode 2.2.7
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: '2.2.7' # Baseline
-            sha256: 89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7
-          - version: '2.6.7' # Pinned stable
-            sha256: 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217
     env:
-      OPENCODE_VERSION: ${{ matrix.version }}
-    steps:
+      OPENCODE_VERSION: '2.2.7'
+      OPENCODE_SHA256: 89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7
+      ROLE: Baseline
+    steps: &smoke-steps
+      - name: Check release metadata
+        if: env.RELEASE_ERROR != ''
+        run: |
+          echo "OpenCode $OPENCODE_VERSION failed metadata validation. $RELEASE_ERROR" >&2
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -60,21 +95,62 @@ jobs:
         run: |
           archive=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/$archive"
-      - name: Verify and extract the supported OpenCode CLI
+      - name: Download the OpenCode CLI
+        id: download
         working-directory: ${{ runner.temp }}
-        env:
-          OPENCODE_SHA256: ${{ matrix.sha256 }}
         run: |
           curl --fail --silent --show-error --location --retry 3 \
             "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz" \
             --output opencode.tar.gz
+      - name: Verify and extract the OpenCode CLI
+        id: verify
+        working-directory: ${{ runner.temp }}
+        run: |
           printf '%s  opencode.tar.gz\n' "$OPENCODE_SHA256" | sha256sum --check
           tar -xzf opencode.tar.gz opencode
       - name: Test routing against local mock providers
+        id: routing
         env:
           OPENCODE_BIN: ${{ runner.temp }}/opencode
           PLUGIN_DIR: ${{ runner.temp }}/consumer/node_modules/@ooaklee/opencode-model-windows
         run: npm run smoke
+      - name: Report compatibility
+        if: ${{ !cancelled() }}
+        env:
+          DOWNLOAD: ${{ steps.download.outcome }}
+          VERIFY: ${{ steps.verify.outcome }}
+          ROUTING: ${{ steps.routing.outcome }}
+        run: |
+          if [[ -n "${RELEASE_ERROR:-}" ]]; then result="$RELEASE_ERROR"
+          elif [[ "$DOWNLOAD" == skipped ]]; then result="Setup failed"
+          elif [[ "$DOWNLOAD" != success ]]; then result="Download failed"
+          elif [[ "$VERIFY" != success ]]; then result="Verification or extraction failed"
+          elif [[ "$ROUTING" != success ]]; then result="Smoke test failed"
+          else result="Passed"
+          fi
+          message="OpenCode $OPENCODE_VERSION ($ROLE): $result"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$result" != Passed && "$ROLE" != Baseline && "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "::warning::$message"
+          fi
+
+  compatibility:
+    needs: discover
+    if: needs.discover.outputs.releases != '' && needs.discover.outputs.releases != '[]'
+    name: Packaged plugin on OpenCode ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.releases) }}
+    env:
+      OPENCODE_VERSION: ${{ matrix.version }}
+      OPENCODE_SHA256: ${{ matrix.sha256 }}
+      RELEASE_ERROR: ${{ matrix.error }}
+      ROLE: ${{ startsWith(matrix.version, '2.') && 'Latest stable v2' || 'Experimental' }}
+    steps: *smoke-steps
 
   actionlint:
     name: Check GitHub Actions workflows

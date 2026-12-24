@@ -425,12 +425,24 @@ This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.c
 
 ### Tested OpenCode versions
 
-We tested the npm tarball on Apple silicon and in Linux x64 containers under emulation. Each run used two local mock providers, distinct dummy credentials and isolated OpenCode settings.
+[Plugin CI](./.github/workflows/ci.yml) tests the npm tarball in independent Linux x64 jobs. **OpenCode 2.2.7** is the fixed baseline and runs even if release discovery fails. CI also selects the highest stable CLI version in each major from v2 onwards, testing each version once. Coverage of v3 and later majors is experimental until we explicitly announce support.
 
-| OpenCode CLI | Role | macOS arm64 | Linux x64 (emulated) |
-| --- | --- | --- | --- |
-| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | Baseline | 29/29 prompts passed | 29/29 prompts passed |
-| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | Pinned stable release | 29/29 prompts passed | 29/29 prompts passed |
+On pull requests, the baseline must pass. Discovery errors and failures on automatically selected versions appear as warnings. Pushes to `main`, manual runs and the daily check scheduled for 05:23 UTC require successful discovery and passing checks for every version. Open a run in [GitHub Actions](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml) to see each version’s role and result.
+
+Before extraction, CI verifies `opencode-linux-x64.tar.gz` against the pinned SHA-256 checksum for the baseline or the release asset’s SHA-256 digest for each discovered version.
+
+#### Historical results
+
+These results record earlier tests of the npm tarball on Apple silicon and in emulated Linux containers. They do not define the current CI matrix or guarantee support.
+
+| OpenCode CLI | macOS arm64 | Linux x64 (emulated) |
+| --- | --- | --- |
+| [2.2.7](https://github.com/anomalyco/opencode/releases/tag/v2.2.7) | 29/29 prompts passed | 29/29 prompts passed |
+| [2.6.7](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) | 29/29 prompts passed | 29/29 prompts passed |
+
+#### Smoke test coverage
+
+The suite uses isolated OpenCode settings, two local mock providers and distinct dummy credentials. No prompts go to live providers.
 
 The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart. The ordered fallback checks cover a missing model, a disabled model and a missing variant. One mock returns HTTP 400 deliberately. The test verifies that the error reaches the CLI and no second request is sent.
 
@@ -440,19 +452,29 @@ Another session pauses until 08:30 UTC, then the server restarts. At 08:00, `lab
 
 Two more sessions check manual changes. One keeps a different variant after the window ends. In the other, the user switches away from `#low` and back to it between prompts. The plugin must respect that choice even though the final selection looks identical to the automatic fallback.
 
-On macOS or Linux, run `npm run smoke` with OpenCode 2.2.7 on your path. To test another version, set `OPENCODE_VERSION` to the expected version and `OPENCODE_BIN` to the absolute path of its executable. The test checks the CLI version before sending any prompts.
+#### Reproduce a CI run locally
+
+On macOS or Linux, run `npm run smoke` from the checkout with OpenCode 2.2.7 on your path to test the baseline. To see which other versions CI would select today, query [OpenCode releases](https://github.com/anomalyco/opencode/releases). The command prints a JSON array of `version` and `sha256` pairs for Linux x64. If a release lacks a usable archive or checksum, its entry contains an `error` and only that version’s job fails.
 
 ```sh
-OPENCODE_VERSION=2.6.7 OPENCODE_BIN=/path/to/opencode npm run smoke
+node scripts/opencode-releases.mjs
+```
+
+To test the packaged plugin, replace `2.6.7` with the version from the run summary (without the leading `v`) and `/path/to/opencode` with the absolute path to the matching CLI for your platform. The suite checks the CLI version before sending any prompts.
+
+```sh
+work=$(mktemp -d)
+archive=$(npm pack --ignore-scripts --silent --pack-destination "$work")
+npm install --ignore-scripts --prefix "$work/consumer" "$work/$archive"
+PLUGIN_DIR="$work/consumer/node_modules/@ooaklee/opencode-model-windows" \
+  OPENCODE_VERSION=2.6.7 OPENCODE_BIN=/path/to/opencode npm run smoke
 ```
 
 ### Dependency updates and checks
 
 [Dependabot](./.github/dependabot.yml) checks npm packages and GitHub Actions every Monday at 09:00 London time. It groups minor and patch updates by ecosystem. Major updates get separate pull requests for review. Dependabot can also propose security fixes between scheduled checks. Updates require a manual merge.
 
-[Plugin CI](./.github/workflows/ci.yml) runs the tests and offline preview on Node.js 22, 24 and 26 and checks the workflow with actionlint. Separate Linux x64 jobs install the npm tarball and run the smoke test. A failure on one OpenCode version leaves the other job running.
-
-To refresh the stable version, keep the baseline entry in `jobs.smoke.strategy.matrix.include`. Update the stable entry’s `version` and `sha256` together using the [official OpenCode release](https://github.com/anomalyco/opencode/releases/latest). Use the version without the leading `v` and the SHA-256 digest of `opencode-linux-x64.tar.gz` without the `sha256:` prefix. CI verifies the archive before extraction. Check both jobs and update the table and command above with the verified results.
+Alongside the [OpenCode compatibility checks](#tested-opencode-versions), CI runs the tests and offline preview on Node.js 22, 24 and 26 and checks the workflow with actionlint.
 
 ## Licence
 
