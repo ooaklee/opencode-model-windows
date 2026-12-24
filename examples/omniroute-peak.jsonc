@@ -1,0 +1,40 @@
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.5.0",
+      "options": {
+        "schedules": {
+          "peak": {
+            "mode": "block",
+            "timezone": "UTC",
+            "windows": [
+              {
+                "days": ["mon", "tue", "wed", "thu", "fri"],
+                "start": "01:00",
+                "end": "04:00"
+              },
+              {
+                "days": ["mon", "tue", "wed", "thu", "fri"],
+                "start": "06:00",
+                "end": "10:00"
+              }
+            ]
+          }
+        },
+        "models": {
+          "omni-route/ds/deepseek-flash": {
+            "schedule": "peak",
+            "fallback": "omni-route/zai/glm-5.3-flash"
+          },
+          "omni-route/ds/deepseek-v4-pro": {
+            "schedule": "peak",
+            "fallback": "omni-route/zai/glm-5.4"
+          }
+        },
+        "kinds": [
+          "primary"
+        ]
+      }
+    }
+  ]
+}

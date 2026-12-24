@@ -3,18 +3,22 @@
 [![npm version](https://img.shields.io/npm/v/%40ooaklee%2Fopencode-model-windows)](https://www.npmjs.com/package/@ooaklee/opencode-model-windows)
 [![Plugin CI](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml/badge.svg)](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml)
 
-Switch OpenCode models on a schedule. Use a fallback during peak pricing hours and return to your preferred model when the window ends.
+Pin your preferred model in OpenCode. Route new requests to a fallback during peak hours. The first eligible request after the window ends uses your preferred model again.
 
-[Install from npm](#install-from-npm) · [Demos by version](./docs/README.md) · [Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Install from npm](#install-from-npm) · [Copy the two-model OmniRoute example](./examples/omniroute-peak.jsonc) · [Demos by version](./docs/README.md)
 
-**Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
+![Weekday routing preview. DeepSeek Flash uses GLM 5.3 Flash and DeepSeek V4 Pro uses GLM 5.4 from 01:00–04:00 and 06:00–10:00 UTC. Both return to DeepSeek between and after those windows.](./docs/routing-preview.gif)
 
-- Use **[one provider](#one-provider-omniroute)** when a gateway such as OmniRoute serves both models. The plugin routes each request without changing the session selection.
-- Use **[two providers](#two-providers-deepseek-and-zai)** when you connect to DeepSeek and Z.AI separately. The next prompt in an idle, pinned session triggers the switch. After the window ends, the next eligible prompt restores your original model and variant.
+In this offline preview, DeepSeek Flash and V4 Pro share a [named schedule](#share-a-named-schedule) through OmniRoute. Each has its own GLM fallback for primary requests. Between 04:00 and 06:00 UTC, both use DeepSeek again.
 
-This local preview shows the two-provider route switching to Z.AI at 01:00 UTC and back to DeepSeek at 04:00. It runs without provider credentials.
+<details>
+<summary>See how to set up both windows and fallbacks</summary>
 
-![Local preview of DeepSeek V4 Pro at 00:59:59 UTC, Z.AI GLM 5.3 at 01:00 and DeepSeek again at 04:00](./docs/cross-provider.gif)
+![The peak schedule sets two weekday windows. Flash and Pro each reference peak and specify their own GLM fallback.](./docs/schedule-walkthrough.gif)
+
+</details>
+
+[Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ## Install from npm
 
@@ -22,9 +26,14 @@ This local preview shows the two-provider route switching to Z.AI at 01:00 UTC a
 
 ### Configuration
 
+**Since v0.2.0, you can switch between providers.** Choose the setup that matches your OpenCode connections.
+
+- Use **[one provider](#one-provider-omniroute)** when a gateway such as OmniRoute serves both models. The plugin routes each request without changing the session selection.
+- Use **[two providers](#two-providers-deepseek-and-zai)** when you connect to DeepSeek and Z.AI separately. The next prompt in an idle, pinned session triggers the switch. After the window ends, the next eligible prompt restores your original model and variant.
+
 Replace the model IDs in your chosen example with ones from your OpenCode catalogue. If several models use the same hours, [share a named schedule](#share-a-named-schedule).
 
-Both examples use GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek V4 Pro handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
+Both installation examples below use GLM 5.3 from **01:00 to 04:00 UTC** and **06:00 to 10:00 UTC**, Monday to Friday. DeepSeek V4 Pro handles requests outside those windows, including the gap from 04:00 to 06:00 and weekends.
 
 [DeepSeek charges twice its off-peak token rates](https://api-docs.deepseek.com/quick_start/pricing/) during these windows, except on Chinese public holidays. Both examples repeat every weekday. You can [exclude specific dates](#skip-public-holidays-and-other-dates) without changing the weekday lists.
 
@@ -98,6 +107,13 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent default alone does not trigger a switch. Send a prompt while the session is idle during either window to switch to Z.AI. The next eligible prompt outside the window restores your original DeepSeek model and variant, even after a restart. Changing the selection manually cancels restoration.
 
 [Complete cross-provider configuration](./examples/cross-provider.jsonc) · [When the session changes provider](#switching-between-providers)
+
+<details>
+<summary>Watch a session switch between DeepSeek and Z.AI</summary>
+
+![Local preview of DeepSeek V4 Pro at 00:59:59 UTC, Z.AI GLM 5.3 at 01:00 and DeepSeek again at 04:00](./docs/cross-provider.gif)
+
+</details>
 
 ### Install locally with npm
 

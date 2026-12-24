@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 import { parse } from "jsonc-parser"
 import { createRouter, parseRef } from "../src/router.js"
@@ -44,6 +44,22 @@ test("the npm guide matches both bundled configurations and their provider bound
   }
 })
 
+test("the README preview routes both pinned models at each weekday boundary", () => {
+  const { options } = example("examples/omniroute-peak.jsonc")
+  const router = createRouter(options)
+  assert.deepEqual(router.kinds, ["primary"])
+  for (const [model, fallback] of [
+    ["omni-route/ds/deepseek-flash", "omni-route/zai/glm-5.3-flash"],
+    ["omni-route/ds/deepseek-v4-pro", "omni-route/zai/glm-5.4"],
+  ]) {
+    assert.equal(options.models[model].schedule, "peak")
+    const source = parseRef(model)
+    const at = time => router.route(source, new Date(`2026-12-23T${time}:00Z`)).target
+    for (const time of ["01:00", "06:00"]) assert.deepEqual(at(time), parseRef(fallback))
+    for (const time of ["00:59", "04:00", "10:00"]) assert.deepEqual(at(time), source)
+  }
+})
+
 test("the named schedule in the README matches the bundled example and its preview", () => {
   const file = "examples/named-schedules.jsonc"
   const readme = readFileSync("README.md", "utf8")
@@ -79,8 +95,8 @@ test("the README exclusion skips both windows on one Friday only", () => {
 test("the README and bundled examples pin the package version from the manifest", () => {
   const { name, version } = JSON.parse(readFileSync("package.json", "utf8"))
   const spec = name + "@" + version
-  for (const file of ["examples/opencode.jsonc", "examples/cross-provider.jsonc", "examples/named-schedules.jsonc", "examples/ordered-fallbacks.jsonc"]) {
-    assert.equal(example(file).package, spec, file)
+  for (const file of readdirSync("examples").filter(name => name.endsWith(".jsonc"))) {
+    assert.equal(example("examples/" + file).package, spec, file)
   }
   const readme = readFileSync("README.md", "utf8")
   const pins = readme.match(/@ooaklee\/opencode-model-windows@[\w.+-]+/g)
