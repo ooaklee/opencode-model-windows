@@ -1,5 +1,5 @@
-// The independent baseline job in ci.yml uses its own pinned checksum.
-const baseline = "2.2.7"
+import baseline from "./opencode-baseline.json" with { type: "json" }
+
 const assetName = "opencode-linux-x64.tar.gz"
 const tag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
@@ -15,7 +15,7 @@ async function githubPage(page) {
   }
 }
 
-export async function discoverReleases(fetchPage = githubPage) {
+export async function discoverReleases(fetchPage = githubPage, baselineVersion = baseline.version) {
   const latest = new Map()
   for (let page = 1; ; page++) {
     // Fail rather than return partial results if pagination never terminates.
@@ -47,7 +47,7 @@ export async function discoverReleases(fetchPage = githubPage) {
   // Keep a broken release in the matrix so only its own job fails.
   return [...latest.keys()].sort((a, b) => a - b)
     .map(major => latest.get(major))
-    .filter(({ version }) => version !== baseline)
+    .filter(({ version }) => version !== baselineVersion)
     .map(target)
 }
 

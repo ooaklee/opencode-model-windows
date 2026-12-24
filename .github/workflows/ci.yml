@@ -72,12 +72,10 @@ jobs:
           fi
 
   smoke:
-    name: Packaged plugin on OpenCode 2.2.7
+    name: Packaged plugin on the OpenCode baseline
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      OPENCODE_VERSION: '2.2.7'
-      OPENCODE_SHA256: 89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7
       ROLE: Baseline
     steps: &smoke-steps
       - name: Check release metadata
@@ -91,6 +89,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Read the pinned OpenCode baseline
+        if: env.ROLE == 'Baseline'
+        run: |
+          jq -er '
+            if (.version | test("^[0-9]+[.][0-9]+[.][0-9]+\\z")) and (.sha256 | test("^[a-f0-9]{64}\\z"))
+            then "OPENCODE_VERSION=\(.version)", "OPENCODE_SHA256=\(.sha256)"
+            else error("Invalid OpenCode baseline version or SHA-256 checksum")
+            end
+          ' scripts/opencode-baseline.json >> "$GITHUB_ENV"
       - name: Install the npm tarball in a clean directory
         run: |
           archive=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")

@@ -425,11 +425,13 @@ This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.c
 
 ### Tested OpenCode versions
 
-[Plugin CI](./.github/workflows/ci.yml) tests the npm tarball in independent Linux x64 jobs. **OpenCode 2.2.7** is the fixed baseline and runs even if release discovery fails. CI also selects the highest stable CLI version in each major from v2 onwards, testing each version once. Coverage of v3 and later majors is experimental until we explicitly announce support.
+[Plugin CI](./.github/workflows/ci.yml) tests the npm tarball in independent Linux x64 jobs. The [pinned OpenCode baseline](./scripts/opencode-baseline.json) runs even if release discovery fails. CI also selects the highest stable CLI version in each major from v2 onwards, testing each version once. Coverage of v3 and later majors is experimental until we explicitly announce support.
 
 On pull requests, the baseline must pass. Discovery errors and failures on automatically selected versions appear as warnings. Pushes to `main`, manual runs and the daily check scheduled for 05:23 UTC require successful discovery and passing checks for every version. Open a run in [GitHub Actions](https://github.com/ooaklee/opencode-model-windows/actions/workflows/ci.yml) to see each version’s role and result.
 
 Before extraction, CI verifies `opencode-linux-x64.tar.gz` against the pinned SHA-256 checksum for the baseline or the release asset’s SHA-256 digest for each discovered version.
+
+To change the baseline, verify the Linux x64 archive against the digest on the [OpenCode release](https://github.com/anomalyco/opencode/releases). Update `version` (without `v`) and `sha256` (without `sha256:`) together in [`scripts/opencode-baseline.json`](./scripts/opencode-baseline.json). Run `npm test` and [smoke-test the new CLI](#reproduce-a-ci-run-locally).
 
 #### Historical results
 
@@ -454,20 +456,22 @@ Two more sessions check manual changes. One keeps a different variant after the 
 
 #### Reproduce a CI run locally
 
-On macOS or Linux, run `npm run smoke` from the checkout with OpenCode 2.2.7 on your path to test the baseline. To see which other versions CI would select today, query [OpenCode releases](https://github.com/anomalyco/opencode/releases). Each JSON entry lists a version and either its Linux x64 SHA-256 checksum or an error. Missing archives, invalid checksums and conflicting digests fail only the affected version’s job. The command uses `GH_TOKEN` if set. Anonymous requests can reach GitHub’s rate limit after several runs.
+On macOS or Linux, put the [pinned OpenCode version](./scripts/opencode-baseline.json) on your `PATH` and run `npm run smoke` from the checkout. The suite uses the baseline version by default.
+
+To see which other versions CI would select today, query [OpenCode releases](https://github.com/anomalyco/opencode/releases). Each JSON entry lists a version and either its Linux x64 SHA-256 checksum or an error. Missing archives, invalid checksums and conflicting digests fail only the affected version’s job. The command uses `GH_TOKEN` if set. Anonymous requests can reach GitHub’s rate limit after several runs.
 
 ```sh
 node scripts/opencode-releases.mjs
 ```
 
-To test the packaged plugin, replace `2.6.7` with the version from the run summary (without the leading `v`) and `/path/to/opencode` with the absolute path to the matching CLI for your platform. The suite checks the CLI version before sending any prompts.
+To test the packaged plugin, replace `X.Y.Z` with the version from the run summary (without the leading `v`) and `/path/to/opencode` with the absolute path to the matching CLI for your platform. The suite checks the CLI version before sending any prompts.
 
 ```sh
 work=$(mktemp -d)
 archive=$(npm pack --ignore-scripts --silent --pack-destination "$work")
 npm install --ignore-scripts --prefix "$work/consumer" "$work/$archive"
 PLUGIN_DIR="$work/consumer/node_modules/@ooaklee/opencode-model-windows" \
-  OPENCODE_VERSION=2.6.7 OPENCODE_BIN=/path/to/opencode npm run smoke
+  OPENCODE_VERSION=X.Y.Z OPENCODE_BIN=/path/to/opencode npm run smoke
 ```
 
 ### Dependency updates and checks

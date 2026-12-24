@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import baseline from "../scripts/opencode-baseline.json" with { type: "json" }
 import { discoverReleases } from "../scripts/opencode-releases.mjs"
 
+// Keep synthetic feeds independent of changes to the real pin.
+const fixtureBaseline = "2.4.0"
 const sha256 = "a".repeat(64)
 const asset = { name: "opencode-linux-x64.tar.gz", state: "uploaded", digest: "sha256:" + sha256 }
 
@@ -17,7 +20,7 @@ function release(tag, overrides = {}) {
 }
 
 function discover(...releases) {
-  return discoverReleases(async () => ({ releases, hasNext: false }))
+  return discoverReleases(async () => ({ releases, hasNext: false }), fixtureBaseline)
 }
 
 test("discovery selects one numeric maximum per major across all pages in major order", async () => {
@@ -34,7 +37,7 @@ test("discovery selects one numeric maximum per major across all pages in major 
   const selected = await discoverReleases(async page => {
     visited.push(page)
     return { releases: pages[page - 1], hasNext: page < pages.length }
-  })
+  }, fixtureBaseline)
   assert.deepEqual(visited, [1, 2, 3])
   assert.deepEqual(selected, [
     { version: "2.10.0", sha256: other },
@@ -65,12 +68,19 @@ test("only published stable CLI tags with a canonical version from v2 onward qua
   assert.deepEqual(selected, [{ version: "2.6.7", sha256 }])
 })
 
+test("the pinned baseline has a stable version and SHA-256 and is omitted by default", async () => {
+  assert.match(baseline.version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/)
+  assert.match(baseline.sha256, /^[a-f0-9]{64}$/)
+  const releases = [release(`v${baseline.version}`)]
+  assert.deepEqual(await discoverReleases(async () => ({ releases, hasNext: false })), [])
+})
+
 test("a selected baseline is omitted without falling back to an older v2 release", async () => {
-  const baseline = release("v2.2.7")
-  assert.deepEqual(await discover(baseline), [])
-  assert.deepEqual(await discover(release("v2.2.6"), baseline, release("v3.0.0")), [
+  const pinned = release(`v${fixtureBaseline}`)
+  assert.deepEqual(await discover(release("v2.3.9"), pinned, release("v3.0.0")), [
     { version: "3.0.0", sha256 },
   ])
+  assert.deepEqual(await discover(pinned, release("v2.4.1")), [{ version: "2.4.1", sha256 }])
 })
 
 test("discovery rejects empty and fully filtered feeds", async () => {
