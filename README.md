@@ -18,7 +18,7 @@ In this offline preview, DeepSeek Flash and V4 Pro share a [named schedule](#sha
 
 </details>
 
-[Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Local history](#keep-local-routing-history) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ## Install from npm
 
@@ -270,6 +270,18 @@ A pause keeps your current selection, including an active fallback. It suspends 
 A 30-minute pause starting at 08:00 UTC expires at 08:30 UTC, even if you restart OpenCode. Use `status` to see the selection, predicted model and exact UTC expiry, or `resume` to end the pause early. Neither command sends a prompt, edits your configuration or interrupts a response.
 
 When the pause ends, the next eligible request follows the current schedule. [Switching providers](#switching-between-providers) still requires `crossProvider: true`, a pinned model and an idle session with a non-queued prompt.
+
+## Keep local routing history
+
+Collection is off by default. To record new primary assistant steps for your configured models, add this property alongside `models` in the plugin’s `options` object.
+
+```jsonc
+"statistics": { "enabled": true }
+```
+
+The plugin keeps the current UTC day and the previous six days of [step outcomes](./docs/step-attribution.md) in OpenCode’s local storage for this workspace. A prompt can involve several steps. History includes model names, schedule details, timestamps and hashed identifiers. It excludes prompts, responses, credentials and provider URLs. Collection sends no telemetry or extra model requests.
+
+Set `enabled` to `false` to stop recording. Existing entries still expire. To remove them immediately, select `/model-windows stats clear` in an open session and confirm. This clears all sessions’ statistics in the current workspace, even with collection disabled. Active pauses and preferred models stay intact. The plugin keeps the clear time and a temporary marker for each pending step so retries cannot bring back cleared history.
 
 ## Choose an ordered fallback
 

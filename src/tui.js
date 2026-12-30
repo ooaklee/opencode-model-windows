@@ -20,10 +20,10 @@ export default {
       closePanel = undefined
       const action = input?.trim() || "status"
       const spec = action.startsWith("pause ") ? action.slice(6) : undefined
-      if (action !== "status" && action !== "panel" && action !== "resume" && !validPauseSpec(spec)) {
+      if (!["status", "panel", "resume", "stats clear"].includes(action) && !validPauseSpec(spec)) {
         ctx.ui.toast.show({
           variant: "warning",
-          message: "Use /model-windows panel, status, pause 30m, pause 2h, pause until 10:00 (UTC) or resume.",
+          message: "Use /model-windows panel, status, pause 30m, pause 2h, pause until 10:00 (UTC), resume or stats clear.",
         })
         return
       }
@@ -54,7 +54,16 @@ export default {
       const options = { location: workspaceID ? { directory, workspaceID } : { directory } }
       let message
       try {
-        if (spec) {
+        if (action === "stats clear") {
+          const confirmed = await ctx.ui.dialog.confirm({
+            title: "Clear local routing statistics?",
+            message: "This deletes routing history for all sessions in this workspace. " +
+              "You cannot undo this. Routing and pauses stay unchanged.",
+            label: { confirm: "Clear history", cancel: "Cancel" },
+          })
+          if (confirmed !== true || !active()) return
+          message = await rpc.clearStats({ sessionID, confirmed: true }, options)
+        } else if (spec) {
           const when = spec.startsWith("until ") ? spec + " UTC today" : "for " + spec
           const selected = session.model && label(session.model)
           const confirmed = await ctx.ui.dialog.confirm({
@@ -74,9 +83,9 @@ export default {
           message = await rpc[action]({ sessionID }, options)
         }
       } catch {
-        message = action === "status"
-          ? "Routing status is unavailable. Check that the server plugin is running."
-          : "Could not confirm the change. Check /model-windows status."
+        if (action === "status") message = "Routing status is unavailable. Check that the server plugin is running."
+        else if (action === "stats clear") message = "Could not confirm whether routing history was cleared."
+        else message = "Could not confirm the change. Check /model-windows status."
       }
       if (!active()) return
       await ctx.ui.dialog.alert({ title: "Model windows", message })

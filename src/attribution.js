@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { workspaceKey } from "./history.js"
 import { key, sameModel } from "./router.js"
 
 const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex")
@@ -12,11 +13,11 @@ const types = [
 
 // The observer receives replacements keyed by (workspace, id), never a stream
 // of increments. No event payloads, directory names or raw IDs leave this layer.
-export function attribution(ctx, router, observe) {
-  const { directory, workspaceID } = ctx.location ?? {}
-  const workspace = directory && digest(directory, workspaceID)
+export function attribution(ctx, router, observe, history) {
+  const workspace = workspaceKey(ctx.location)
   const decisions = new Map()
   let sequence = 0
+  let disconnected = false
   const pins = new Map()
   const pending = new Map()
   const completed = new Set()
@@ -24,7 +25,7 @@ export function attribution(ctx, router, observe) {
 
   function send(update) {
     try {
-      observe(update)
+      observe?.(update)
     } catch {
       // The consumer is optional. A failed observation must never stop routing.
       if (!update.incomplete) gap()
@@ -32,6 +33,7 @@ export function attribution(ctx, router, observe) {
   }
 
   function gap() {
+    history?.gap()
     send({ incomplete: true })
   }
 
@@ -93,7 +95,11 @@ export function attribution(ctx, router, observe) {
     const source = owned?.preferred ?? original
     // Retain only the dispatch signature of unrelated requests. Otherwise
     // a concurrent compaction can be mistaken for a primary step.
-    const tracked = primary && router.sources.includes(key(source))
+    const tracked = primary && router.kinds.includes("primary") && router.sources.includes(key(source))
+    if (disconnected) {
+      if (tracked) gap()
+      return
+    }
     const queue = decisions.get(sessionID)
     if (queue === null) return
     // Even an auxiliary signature can disambiguate a delayed start. After
@@ -158,15 +164,16 @@ export function attribution(ctx, router, observe) {
     if (previous && started < previous.lastStart) return
     const queue = decisions.get(sessionID)
     // Step events alone do not identify primary versus auxiliary requests.
-    if (!queue && !previous) return
     if (!Number.isSafeInteger(started) || started < 0) {
       decisions.delete(sessionID)
       return gap()
     }
     const serving = model?.providerID && model.id ? key(model) : undefined
+    if (!queue && !previous) return history?.redispatch(id, started, serving)
     if (previous && started === previous.lastStart) {
       if (previous.serving !== serving) previous.serving = undefined
       if (!sameModel(previous.target, model)) previous.scheduled = false
+      history?.start(previous)
       return
     }
     // A retry can reuse the step ID without invoking our resolver again.
@@ -184,6 +191,7 @@ export function attribution(ctx, router, observe) {
         previous.lastStart = started
         previous.scheduled &&= Boolean(sameModel(previous.target, model))
         previous.serving = serving
+        history?.start(previous)
         return
       }
       retire(id)
@@ -200,7 +208,11 @@ export function attribution(ctx, router, observe) {
     }
     queue.splice(queue.indexOf(decision), 1)
     if (!queue.length) decisions.delete(sessionID)
-    if (!decision.source) return retire(id)
+    if (!decision.source) {
+      // A previously tracked step can retry after its rule was removed.
+      history?.redispatch(id, started, serving, false)
+      return retire(id)
+    }
     const { source, target, routed, clock } = decision
     const date = clock ?? new Date(started)
     const group = router.describe(source, date, { includeRule: true })
@@ -217,11 +229,13 @@ export function attribution(ctx, router, observe) {
     const scheduled = confirmed && row.preferred === key(source) &&
       sameModel(target, model) && !sameModel(source, model) &&
       eligible(source, target, date)
-    remember(pending, id, { row, serving, scheduled, target, lastStart: started })
+    const step = { row, serving, scheduled, target, lastStart: started }
+    remember(pending, id, step)
+    history?.start(step)
     if (!previous) send({ ...row, outcome: "pending", scheduled: false })
   }
 
-  function handle({ type, data }) {
+  async function handle({ type, data }) {
     const { sessionID, assistantMessageID } = data
     if (type === "session.model.selected") {
       if (!sameModel(pins.get(sessionID)?.selected, data.model)) pins.delete(sessionID)
@@ -238,7 +252,13 @@ export function attribution(ctx, router, observe) {
       return gap()
     }
     const id = digest(workspace, sessionID, assistantMessageID)
-    if (completed.has(id)) return
+    if (completed.has(id)) {
+      // Retry storage after a failed terminal write. A settled row is immutable.
+      if (type === "session.step.ended" || type === "session.step.failed") {
+        history?.finish(id, type === "session.step.failed" || !success.has(data.finish))
+      }
+      return
+    }
     const step = pending.get(id)
     if (type === "session.retry.scheduled") {
       if (step) step.retryAfter = sequence
@@ -248,19 +268,27 @@ export function attribution(ctx, router, observe) {
       start(data, id, step)
       return
     }
+    const failed = type === "session.step.failed" || !success.has(data.finish)
+    // A restarted plugin can still settle a persisted pending step by ID.
+    const settled = history?.finish(id, failed, step)
     if (!step) {
       const queue = decisions.get(sessionID)
-      if (queue) {
-        decisions.delete(sessionID)
-        retire(id)
-        if (queue.some(d => d.source)) gap()
-      }
+      if (!queue) return
+      // A recognised completion belongs to an earlier step. Only an orphan
+      // invalidates unmatched decisions, and only those already queued.
+      const before = sequence
+      if (await settled || decisions.get(sessionID) !== queue) return
+      const later = queue.filter(d => d.sequence > before)
+      if (later.length) decisions.set(sessionID, later)
+      else decisions.delete(sessionID)
+      retire(id)
+      if (queue.some(d => d.source && d.sequence <= before)) gap()
       return
     }
     pending.delete(id)
     retire(id)
     const { row, serving, scheduled } = step
-    if (type === "session.step.failed" || !success.has(data.finish)) {
+    if (failed) {
       send({ ...row, outcome: "failed", scheduled: false })
     } else if (!serving) {
       send({ ...row, outcome: "unknown", scheduled: false })
@@ -272,12 +300,15 @@ export function attribution(ctx, router, observe) {
   async function listen() {
     try {
       for await (const event of ctx.event.subscribe({ types, signal: controller.signal })) {
-        try { handle(event) } catch { gap() }
+        try { await handle(event) } catch { gap() }
       }
     } catch {
       // Subscription failure and an unexpected end both leave a coverage gap.
     }
-    if (!controller.signal.aborted) gap()
+    if (!controller.signal.aborted) {
+      disconnected = true
+      gap()
+    }
   }
   const events = workspace ? listen() : gap()
   return {

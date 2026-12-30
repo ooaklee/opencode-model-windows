@@ -50,8 +50,11 @@ function availabilityFor(rule, schedules) {
 }
 
 export function createRouter(options) {
-  fields(options, ["models", "schedules", "kinds", "debug", "crossProvider"], "options")
+  fields(options, ["models", "schedules", "kinds", "debug", "crossProvider", "statistics"], "options")
   const { models = {}, kinds: enabled = ["primary", "compaction"], debug = false, crossProvider = false } = options
+  const statistics = options.statistics ?? { enabled: false }
+  if (options.statistics !== undefined) fields(options.statistics, ["enabled"], "statistics")
+  if (typeof statistics.enabled !== "boolean") throw new Error("statistics.enabled must be boolean")
   if (typeof debug !== "boolean") throw new Error("debug must be boolean")
   if (typeof crossProvider !== "boolean") throw new Error("crossProvider must be boolean")
   if (!Array.isArray(enabled) || enabled.some(kind => !kinds.includes(kind))) {
@@ -143,5 +146,5 @@ export function createRouter(options) {
       if (future.path.at(-1) !== current) return { at, target: future.target }
     }
   }
-  return { route, candidates, fallbacks, describe, nextChange, debug, crossProvider, kinds: enabled, sources: [...rules.keys()] }
+  return { route, candidates, fallbacks, describe, nextChange, debug, crossProvider, statistics, kinds: enabled, sources: [...rules.keys()] }
 }

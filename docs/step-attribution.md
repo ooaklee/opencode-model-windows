@@ -1,6 +1,6 @@
 # Attributing primary assistant steps
 
-[Issue #31](https://github.com/ooaklee/opencode-model-windows/issues/31) provides an internal observer for the local statistics work. The default plugin does not subscribe to step events. Tests supply a synchronous callback as the second argument to [createPlugin](../src/plugin.js). The collection setting and durable history belong to [#32](https://github.com/ooaklee/opencode-model-windows/issues/32), and the report belongs to [#33](https://github.com/ooaklee/opencode-model-windows/issues/33).
+[Issue #31](https://github.com/ooaklee/opencode-model-windows/issues/31) provides an internal observer for the local statistics work. The default plugin does not subscribe to step events. Tests supply a synchronous callback as the second argument to [createPlugin](../src/plugin.js). The [local history setting](../README.md#keep-local-routing-history) enables durable collection. The terminal report is tracked separately in [#33](https://github.com/ooaklee/opencode-model-windows/issues/33).
 
 ## What counts as a step
 
@@ -15,6 +15,14 @@ For a queued or busy prompt after restart, the observer can read the existing lo
 
 The [observer](../src/attribution.js) hashes workspace and step identifiers. Rows contain model and schedule labels, timing and outcome data. They exclude raw session IDs, paths, credentials, prompts, responses, endpoints and provider errors. Observation makes no catalogue or provider requests and sends no telemetry.
 
+## Storage and retention
+
+The [history store](../src/history.js) groups keys by a digest of the directory and workspace ID, the UTC start date and a digest of the step identity. A step starting on 1 January expires at midnight UTC on 8 January, even if it finishes later. The original local window and time zone stay with the step. Cleanup runs when the workspace loads, at UTC midnight while it stays open and on the first operation after a date change. An inactive workspace is cleaned up when it next loads.
+
+A pending record keeps the last dispatch evidence for a completion after restart. A completion can only settle an existing pending record. A failed retry write marks the dispatch as unreliable so a later completion cannot credit the previous fallback. Looking up a step without its start date takes at most seven daily key lookups. The internal `read()` method returns the UTC range, collection state, retained outcomes and coverage. Missing evidence or a partial clear marks coverage incomplete. If the store cannot be read, the result signals unavailable history and omits totals. The plugin retries failed gap writes while running and on shutdown. A storage outage that lasts until the process exits can prevent a gap from being saved.
+
+Clearing requires a confirmed command in the same session and workspace. Before deletion, the plugin saves a cutoff timestamp so earlier steps cannot reappear through replay. It retains that timestamp after clearing. For a pending step, it replaces the entire record with a boolean at the hashed key until the original day expires. This prevents a retry with a later timestamp from recreating the step after restart. An interruption leaves an unfinished marker. Repeat the clear command to complete deletion.
+
 ## Limits of the evidence
 
 - The resolver has no assistant message ID. The observer matches an eligible resolution by session, agent and timing, using the proposed target to disambiguate concurrent decisions. The observer emits `{ incomplete: true }` if it cannot distinguish two groups, lacks a step ID or loses its subscription. The gap marker does not count as a step.
@@ -22,10 +30,10 @@ The [observer](../src/attribution.js) hashes workspace and step identifiers. Row
 - Confirmation refers to the model reported by OpenCode. A gateway may route the request internally without exposing that choice.
 - The observer checks continuity of a carried fallback for up to eight days between observations. Longer gaps mark coverage as incomplete.
 - If a session accumulates more than 16 unmatched resolutions, the observer flags a gap and stops matching new steps in that session until the execution ends.
-- The in-memory queues and recent replay cache are bounded. They cannot guarantee deduplication across restarts. A consumer should use the stable row identity when merging updates into history.
+- The in-memory queues and recent replay cache are bounded. The history store uses the stable row identity to deduplicate replayed completions across restarts.
 
 ## Verification
 
 The [continuous-session smoke test](../scripts/smoke-session.mjs) ran against the packed plugin on OpenCode 2.2.7 and 2.7.0 on macOS. It compares observations with loopback provider requests, checks timestamps against assistant messages and covers queued prompts, a provider switch, a pause, manual selection and an HTTP 400 failure. A controlled plugin clock drives the schedule while OpenCode supplies real start timestamps.
 
-The [event tests](../test/attribution.test.js) and [routing tests](../test/attribution-routing.test.js) simulate event reordering, retries, tool loops, ambiguous evidence and schedule boundaries that are difficult to reproduce reliably through the CLI.
+The [history tests](../test/history.test.js) cover expiry, restart, workspace isolation and storage failures. The [event tests](../test/attribution.test.js) and [routing tests](../test/attribution-routing.test.js) simulate event reordering, retries, tool loops, ambiguous evidence and schedule boundaries that are difficult to reproduce reliably through the CLI.

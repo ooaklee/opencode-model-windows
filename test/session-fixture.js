@@ -37,6 +37,11 @@ export async function fixture(t, options = {}, plugin = defaultPlugin) {
     },
     storage: {
       get: async key => structuredClone(store.get(key)),
+      async scan({ prefix, after, limit }) {
+        const keys = [...store.keys()].filter(key => key.startsWith(prefix) && (!after || key > after)).sort()
+        const entries = keys.slice(0, limit).map(key => ({ key, value: structuredClone(store.get(key)) }))
+        return { entries, next: keys.length > limit ? entries.at(-1).key : undefined }
+      },
       set: async (key, value) => {
         // OpenCode 2.2.7 backs plugin storage with a NOT NULL column.
         if (value === null) throw new Error("Null storage value")
