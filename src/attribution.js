@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { workspaceKey } from "./history.js"
-import { key, sameModel } from "./router.js"
+import { key, parseRef, sameModel } from "./router.js"
 
 const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex")
 const ref = ({ providerID, id, variant }) => ({ providerID, id, variant })
@@ -16,6 +16,10 @@ const types = [
 export function attribution(ctx, router, observe, history) {
   const workspace = workspaceKey(ctx.location)
   const decisions = new Map()
+  const trackedModels = new Set(router.sources)
+  for (const source of router.sources) {
+    for (const target of router.fallbacks(parseRef(source))) trackedModels.add(key(target))
+  }
   let sequence = 0
   let disconnected = false
   const pins = new Map()
@@ -32,8 +36,8 @@ export function attribution(ctx, router, observe, history) {
     }
   }
 
-  function gap() {
-    history?.gap()
+  function gap(at, id) {
+    history?.gap(at, id)
     send({ incomplete: true })
   }
 
@@ -159,41 +163,70 @@ export function attribution(ctx, router, observe, history) {
     return sameModel(a.source, b.source) && a.routed === b.routed && a.proof === b.proof
   }
 
-  function start(data, id, previous) {
-    const { sessionID, started, model, agent } = data
-    if (previous && started < previous.lastStart) return
-    const queue = decisions.get(sessionID)
+  async function start(data, id, previous) {
+    const { sessionID, started } = data
     // Step events alone do not identify primary versus auxiliary requests.
     if (!Number.isSafeInteger(started) || started < 0) {
       decisions.delete(sessionID)
-      return gap()
+      return gap(undefined, id)
     }
+    // A resolver may run while the store is loading. Its decision belongs
+    // to a later start, even when the timestamps share a millisecond.
+    const before = sequence
+    if (!history) return matchStart(data, id, previous, before)
+    let matched = false
+    const result = await history.dispatch(id, started, saved => {
+      matched = true
+      return matchStart(data, id, previous ?? saved, before)
+    }, previous?.row.started)
+    if (result === false && !matched) {
+      // On a failed lookup, a matching resolution could otherwise be used
+      // by the next step. Preserve other routes and later decisions.
+      const queue = decisions.get(sessionID)
+      if (!queue) return
+      const rest = queue.filter(d => d.sequence > before || d.agent !== data.agent ||
+        d.time > started || !sameModel(d.target, data.model))
+      if (rest.length) decisions.set(sessionID, rest)
+      else decisions.delete(sessionID)
+    }
+  }
+
+  function matchStart(data, id, previous, before) {
+    const { sessionID, started, model, agent } = data
+    if (previous && started < previous.lastStart) return
+    const queue = decisions.get(sessionID)
     const serving = model?.providerID && model.id ? key(model) : undefined
-    if (!queue && !previous) return history?.redispatch(id, started, serving)
+    if (!queue && !previous) {
+      // Without a resolution we cannot infer the preferred model or kind.
+      // Warn only for possible configured steps, never invent a row.
+      if (history && router.kinds.includes("primary") && trackedModels.has(serving)) gap(started)
+      return retire(id)
+    }
+    const sameDispatch = previous?.target ? sameModel(previous.target, model) : previous?.serving === serving
     if (previous && started === previous.lastStart) {
       if (previous.serving !== serving) previous.serving = undefined
-      if (!sameModel(previous.target, model)) previous.scheduled = false
-      history?.start(previous)
-      return
+      if (!sameDispatch) previous.scheduled = false
+      return previous
     }
     // A retry can reuse the step ID without invoking our resolver again.
     // A repeated start may only claim a new resolution after OpenCode has
     // scheduled that retry. Another step can have an identical route.
     const candidates = (queue ?? []).filter(d => {
-      if (d.agent !== agent || d.time > started) return false
+      if (d.sequence > before || d.agent !== agent || d.time > started) return false
       if (!previous) return true
       return previous.retryAfter !== undefined && d.sequence > previous.retryAfter &&
         d.source && key(d.source) === previous.row.preferred && sameModel(d.target, model)
     })
+    function redispatch(keepCredit) {
+      previous.retryAfter = undefined
+      previous.lastStart = started
+      previous.scheduled &&= keepCredit
+      previous.serving = serving
+      remember(pending, id, previous)
+      return previous
+    }
     if (!candidates.length) {
-      if (previous) {
-        previous.retryAfter = undefined
-        previous.lastStart = started
-        previous.scheduled &&= Boolean(sameModel(previous.target, model))
-        previous.serving = serving
-        history?.start(previous)
-        return
-      }
+      if (previous) return redispatch(Boolean(sameDispatch))
       retire(id)
       return gap()
     }
@@ -202,17 +235,16 @@ export function attribution(ctx, router, observe, history) {
     const matches = candidates.filter(d => sameModel(d.target, model))
     const decision = candidates.length === 1 ? candidates[0] : matches[0]
     if (!decision || matches.some(other => !equivalent(other, decision))) {
-      decisions.delete(sessionID)
-      if (candidates.some(d => d.source)) gap()
-      return
+      const rest = queue.filter(d => !candidates.includes(d))
+      if (rest.length) decisions.set(sessionID, rest)
+      else decisions.delete(sessionID)
+      if (candidates.some(d => d.source)) gap(started)
+      if (previous) return redispatch(false)
+      return retire(id)
     }
     queue.splice(queue.indexOf(decision), 1)
     if (!queue.length) decisions.delete(sessionID)
-    if (!decision.source) {
-      // A previously tracked step can retry after its rule was removed.
-      history?.redispatch(id, started, serving, false)
-      return retire(id)
-    }
+    if (!decision.source) return retire(id)
     const { source, target, routed, clock } = decision
     const date = clock ?? new Date(started)
     const group = router.describe(source, date, { includeRule: true })
@@ -231,8 +263,8 @@ export function attribution(ctx, router, observe, history) {
       eligible(source, target, date)
     const step = { row, serving, scheduled, target, lastStart: started }
     remember(pending, id, step)
-    history?.start(step)
     if (!previous) send({ ...row, outcome: "pending", scheduled: false })
+    return step
   }
 
   async function handle({ type, data }) {
@@ -261,13 +293,13 @@ export function attribution(ctx, router, observe, history) {
     }
     const step = pending.get(id)
     if (type === "session.retry.scheduled") {
-      if (step) step.retryAfter = sequence
+      const before = sequence
+      const saved = await history?.retry(id)
+      if (step && (!history || saved)) step.retryAfter = before
+      else if (saved) remember(pending, id, { ...saved, retryAfter: before })
       return
     }
-    if (type === "session.step.started") {
-      start(data, id, step)
-      return
-    }
+    if (type === "session.step.started") return start(data, id, step)
     const failed = type === "session.step.failed" || !success.has(data.finish)
     // A restarted plugin can still settle a persisted pending step by ID.
     const settled = history?.finish(id, failed, step)
@@ -290,7 +322,7 @@ export function attribution(ctx, router, observe, history) {
     const { row, serving, scheduled } = step
     if (failed) {
       send({ ...row, outcome: "failed", scheduled: false })
-    } else if (!serving) {
+    } else if (!serving || step.retryAfter !== undefined) {
       send({ ...row, outcome: "unknown", scheduled: false })
     } else {
       send({ ...row, outcome: "served", serving, scheduled })

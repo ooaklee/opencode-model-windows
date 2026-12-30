@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { localSession } from "./pause.js"
+import { parseRef } from "./router.js"
 import { sessionQueue } from "./session.js"
 
 const day = 86_400_000
@@ -43,8 +44,8 @@ function outcome(row) {
 }
 
 // Keys are ordered by UTC start day. Expiry stops at the first retained day.
-// A delayed completion without its start timestamp needs at most seven point
-// lookups, independent of the number of sessions or stored steps.
+// Finding a step and checking its dispatch evidence each take at most seven
+// daily lookups, independent of the number of sessions or stored steps.
 export function createHistory(ctx, enabled) {
   const { storage } = ctx
   const workspace = workspaceKey(ctx.location)
@@ -117,14 +118,15 @@ export function createHistory(ctx, enabled) {
     return range
   }
 
-  function collect(task, started) {
+  function collect(task, started, dispatchID) {
     if (!enabled || !workspace) return
     return serial(async () => {
       try {
         const range = await maintain()
         return await task(range)
       } catch {
-        await markGap(started)
+        await markGap(started, hash.test(dispatchID) ? dispatchID : undefined)
+        return false
       }
     })
   }
@@ -151,6 +153,10 @@ export function createHistory(ctx, enabled) {
         throw new Error("Invalid history date")
       }
       if (row.started <= through || row.outcome !== "pending") return { settled: true }
+      if (!Number.isSafeInteger(row.lastStart) || row.lastStart < row.started || row.lastStart > range.now) {
+        await markGap(row.started, id)
+        return { key, row: { ...row, lastStart: row.started, serving: undefined, scheduled: false } }
+      }
       return { key, row }
     }
     if (started === undefined || started <= through || date(started) < range.from) return
@@ -158,47 +164,99 @@ export function createHistory(ctx, enabled) {
     return { key: prefix + date(started) + ":" + id }
   }
 
-  function start({ row, serving, scheduled, lastStart }, retryOnly = false) {
+  function pending(id, row) {
+    return {
+      row: { id, workspace, ...group(row) },
+      serving: row.serving, scheduled: row.scheduled === true && row.variant !== undefined, lastStart: row.lastStart,
+      target: row.scheduled && row.serving ? { ...parseRef(row.serving), variant: row.variant } : undefined,
+      // The resolver queue starts empty after restart. Only the intent to
+      // retry survives, never a sequence number from a previous process.
+      retryAfter: row.retry === true ? 0 : undefined,
+    }
+  }
+
+  function retry(id) {
     return collect(async range => {
-      if (row.workspace && row.workspace !== workspace) throw new Error("Different workspace")
-      const saved = await find(row.id, range, retryOnly ? undefined : row.started)
-      if (!saved || saved.settled || lastStart < saved.row?.lastStart) return
-      if (!Number.isSafeInteger(lastStart) || lastStart > range.now) throw new Error("Invalid dispatch time")
-      // A retry after restart can update an existing dispatch, but a bare
-      // start event cannot establish a primary step or a new routing decision.
-      if (retryOnly) scheduled = scheduled && saved.row.scheduled && saved.row.serving === serving
-      if (saved.row && !retryOnly && saved.row.preferred !== row.preferred) scheduled = false
-      if (lastStart === saved.row?.lastStart) {
-        if (saved.row.serving !== serving) serving = undefined
-        scheduled &&= saved.row.scheduled && serving !== undefined
-        if (saved.row.serving === serving && saved.row.scheduled === scheduled) return
+      const saved = await find(id, range)
+      if (!saved?.row) return
+      if (saved.row.retry !== true) await storage.set(saved.key, { ...saved.row, retry: true })
+      // A fresh retry can match its own decision even after another restart.
+      // Keep the gap for completion. A later failed dispatch resets it to true.
+      const gap = await latestDispatchGap(id, saved.row, range)
+      if (gap && !gap.retried) {
+        await storage.set(prefix + gap.key, "retried")
+        missing.delete(gap.key)
       }
-      const record = { ...group(saved.row ?? row), outcome: "pending", lastStart, scheduled: scheduled === true }
+      return pending(id, saved.row)
+    }, undefined, id)
+  }
+
+  // Check identity before consuming a resolver decision. Keep the lookup,
+  // synchronous match and write in the same queue as clear and completion.
+  function dispatch(id, started, match, firstStart = started) {
+    return collect(async range => {
+      const saved = await find(id, range, firstStart)
+      if (!saved || saved.settled || started < saved.row?.lastStart) return
+      const prior = saved.row
+      const restored = prior && pending(id, prior)
+      // A failed write can leave a spent flag in the pending record.
+      if (prior?.retry) {
+        const gap = await latestDispatchGap(id, prior, range)
+        if (gap && !gap.retried) restored.retryAfter = undefined
+      }
+      const step = match(restored)
+      if (!step) return
+      let { row, serving, scheduled, lastStart } = step
+      if (row.workspace && row.workspace !== workspace) throw new Error("Different workspace")
+      if (!Number.isSafeInteger(lastStart) || lastStart > range.now) throw new Error("Invalid dispatch time")
+      if (prior && prior.preferred !== row.preferred) scheduled = false
+      if (lastStart === prior?.lastStart) {
+        if (prior.serving !== serving) serving = undefined
+        scheduled &&= prior.scheduled && serving !== undefined
+        if (prior.serving === serving && prior.scheduled === scheduled) return
+      }
+      const record = { ...group(prior ?? row), outcome: "pending", lastStart, scheduled: scheduled === true }
       if (serving !== undefined) {
         if (!model(serving)) throw new Error("Invalid dispatch model")
         record.serving = serving
+        // Only the exact scheduled variant can keep credit on a later retry.
+        // Completed records still group by provider and model alone.
+        if (record.scheduled) record.variant = step.target?.variant ?? "default"
       }
-      try {
-        await storage.set(saved.key, record)
-      } catch (error) {
-        if (!saved.row) throw error
-        // A retry that cannot replace the pending row invalidates its old
-        // dispatch evidence, including when completion follows a restart.
-        await markGap(saved.row.started, row.id)
-      }
-    }, row.started)
+      await storage.set(saved.key, record)
+    }, started, id)
+  }
+
+  // A failed lookup may have hidden the original UTC start day. A marker
+  // on the retry day must also invalidate a dispatch from an earlier day.
+  async function latestDispatchGap(id, row, range) {
+    const first = date(row.started)
+    for (let i = 0; i < 7; i++) {
+      const when = date(range.now - i * day)
+      if (when < first) break
+      const key = when + ":gap:" + id
+      const value = missing.has(key) || await storage.get(prefix + key)
+      if (value) return { key, retried: value === "retried" }
+    }
   }
 
   function finish(id, failed, step) {
     return collect(async range => {
-      const saved = await find(id, range)
+      const saved = await find(id, range, step?.row.started)
       if (!saved) return false
       if (saved.settled) return true
       const { key, row } = saved
-      // If a retry write failed, never credit an earlier dispatch. A newer
-      // persisted attempt also takes precedence over an older in-memory step.
-      const lost = date(row.started) + ":gap:" + id
-      if (missing.has(lost) || await storage.get(prefix + lost)) {
+      if (!row) {
+        // find returned a writable key, so this known step was neither
+        // cleared nor expired. Its pending evidence has gone missing.
+        await markGap(step.row.started)
+        return true
+      }
+      if (!failed && (row.retry || step?.retryAfter !== undefined)) {
+        // The earlier attempt cannot confirm a retry whose start was lost.
+        await markGap(row.started)
+        delete row.serving
+      } else if (await latestDispatchGap(id, row, range)) {
         delete row.serving
       } else if (step && step.lastStart >= row.lastStart && step.serving !== row.serving) {
         delete row.serving
@@ -288,9 +346,9 @@ export function createHistory(ctx, enabled) {
   if (workspace && storage?.scan) sweep()
 
   return {
-    start, finish, read, clear,
-    redispatch: (id, lastStart, serving, scheduled = true) => start({ row: { id }, lastStart, serving, scheduled }, true),
-    gap: () => collect(() => markGap()),
+    dispatch, retry, finish, read, clear,
+    start: step => dispatch(step.row.id, step.lastStart, () => step, step.row.started),
+    gap: (at, id) => collect(() => markGap(at, id), at, id),
     async dispose() {
       clearTimeout(timer)
       await tail
