@@ -30,6 +30,10 @@ async function setup(t, models = { [source]: rule }, schedules = {}) {
     f, updates, resolve,
     start: (id, model, fields) => emit("started", id, { model, started: Date.now(), ...fields }),
     end: (id, fields) => emit("ended", id, { finish: "stop", ...fields }),
+    async retry(assistantMessageID) {
+      f.events.emit("event", { type: "session.retry.scheduled", data: { sessionID: "one", assistantMessageID } })
+      await setImmediate()
+    },
     fail: id => emit("failed", id, { error: { message: "private-error" } }),
   }
 }
@@ -146,8 +150,9 @@ test("use dispatch time for first matching overnight weekday, exclusions and all
 })
 
 test("a retry with a new resolution and the same ID cannot steal the next tool step", async t => {
-  const { f, resolve, start, end, updates } = await setup(t)
+  const { f, resolve, start, retry, end, updates } = await setup(t)
   await start("a", await resolve())
+  await retry("a")
   f.time("06:02")
   await start("a", await resolve())
   await end("a", { finish: "tool-calls" })
@@ -232,9 +237,10 @@ test("two starts queued in one clock tick keep their distinct routing decisions"
 })
 
 test("a retried step keeps the original group but uses the final attempt's confirmed model", async t => {
-  const { f, resolve, start, end, updates } = await setup(t)
+  const { f, resolve, start, retry, end, updates } = await setup(t)
   const model = await resolve()
   await start("same", model)
+  await retry("same")
   f.time("10:01")
   const latest = await resolve()
   await start("same", latest)
@@ -353,4 +359,33 @@ test("conflicting dispatches at the same instant cannot confirm a serving model"
   await start("A", parseRef("lab/third"))
   await end("A")
   assert.deepEqual(updates, [updates[0], { ...updates[0], outcome: "unknown" }])
+})
+
+test("a repeated start cannot swallow a queued step with the same preferred and serving model", async t => {
+  const { f, resolve, start, end, updates } = await setup(t)
+  const first = await resolve()
+  await start("A", first)
+  f.time("06:02")
+  const second = await resolve()
+  await start("A", first)
+  await start("B", second)
+  await end("B")
+  await end("A")
+  assert.deepEqual(updates.map(row => row.outcome), ["pending", "pending", "served", "served"])
+  assert.equal(updates[2].id, updates[1].id)
+  assert.equal(updates[3].id, updates[0].id)
+})
+
+test("a retry cannot claim a resolution queued before the retry was scheduled", async t => {
+  const { f, resolve, start, retry, end, updates } = await setup(t)
+  const first = await resolve()
+  await start("A", first)
+  f.time("06:02")
+  const second = await resolve()
+  await retry("A")
+  await start("A", first)
+  await start("B", second)
+  await end("A")
+  await end("B")
+  assert.deepEqual(updates.map(row => row.outcome), ["pending", "pending", "served", "served"])
 })

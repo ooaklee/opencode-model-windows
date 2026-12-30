@@ -6,7 +6,8 @@ const ref = ({ providerID, id, variant }) => ({ providerID, id, variant })
 const success = new Set(["stop", "length", "tool-calls"])
 const types = [
   "session.step.started", "session.step.ended", "session.step.failed", "session.deleted",
-  "session.model.selected", "session.execution.failed", "session.execution.interrupted", "session.execution.succeeded",
+  "session.model.selected", "session.retry.scheduled",
+  "session.execution.failed", "session.execution.interrupted", "session.execution.succeeded",
 ]
 
 // The observer receives replacements keyed by (workspace, id), never a stream
@@ -15,6 +16,7 @@ export function attribution(ctx, router, observe) {
   const { directory, workspaceID } = ctx.location ?? {}
   const workspace = directory && digest(directory, workspaceID)
   const decisions = new Map()
+  let sequence = 0
   const pins = new Map()
   const pending = new Map()
   const completed = new Set()
@@ -93,7 +95,7 @@ export function attribution(ctx, router, observe) {
     // a concurrent compaction can be mistaken for a primary step.
     const tracked = primary && router.sources.includes(key(source))
     const queue = decisions.get(sessionID) ?? []
-    const dispatch = { agent, target: ref(model), time }
+    const dispatch = { agent, target: ref(model), time, sequence: ++sequence }
     if (tracked) Object.assign(dispatch, {
       source: ref(source), clock, routed: !sameModel(original, model), proof: owned?.proof,
     })
@@ -162,11 +164,17 @@ export function attribution(ctx, router, observe) {
       return
     }
     // A retry can reuse the step ID without invoking our resolver again.
-    // The existing row owns that ID, so never consume another model's decision.
-    const candidates = (queue ?? []).filter(d => d.agent === agent && d.time <= started &&
-      (!previous || (d.source && key(d.source) === previous.row.preferred && sameModel(d.target, model))))
+    // A repeated start may only claim a new resolution after OpenCode has
+    // scheduled that retry. Another step can have an identical route.
+    const candidates = (queue ?? []).filter(d => {
+      if (d.agent !== agent || d.time > started) return false
+      if (!previous) return true
+      return previous.retryAfter !== undefined && d.sequence > previous.retryAfter &&
+        d.source && key(d.source) === previous.row.preferred && sameModel(d.target, model)
+    })
     if (!candidates.length) {
       if (previous) {
+        previous.retryAfter = undefined
         previous.lastStart = started
         previous.scheduled &&= Boolean(sameModel(previous.target, model))
         previous.serving = serving
@@ -213,7 +221,7 @@ export function attribution(ctx, router, observe) {
       if (!sameModel(pins.get(sessionID)?.selected, data.model)) pins.delete(sessionID)
       return
     }
-    if (!type.startsWith("session.step.")) {
+    if (type === "session.deleted" || type.startsWith("session.execution.")) {
       decisions.delete(sessionID)
       if (type === "session.deleted") pins.delete(sessionID)
       else endDecision(sessionID)
@@ -226,6 +234,10 @@ export function attribution(ctx, router, observe) {
     const id = digest(workspace, sessionID, assistantMessageID)
     if (completed.has(id)) return
     const step = pending.get(id)
+    if (type === "session.retry.scheduled") {
+      if (step) step.retryAfter = sequence
+      return
+    }
     if (type === "session.step.started") {
       start(data, id, step)
       return

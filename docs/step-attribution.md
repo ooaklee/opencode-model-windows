@@ -8,7 +8,7 @@ One prompt can produce several assistant messages through tool calls. Each prima
 
 1. The model resolver snapshots the preference and proposed target. For a session switched across providers, the plugin keeps the preference from before the switch.
 2. OpenCode supplies the assistant message ID, agent, dispatch model and UTC start time in milliseconds on `session.step.started`. The observer emits a pending row with the original schedule and first matching window. Excluded dates have a separate flag. The same rules handle overnight windows and allow mode.
-3. A matching `session.step.ended` with `stop`, `length` or `tool-calls` confirms the dispatch model. Success without a usable model is unknown. A failed step has no serving model. A retry with the same ID retains the first group and updates the dispatch evidence.
+3. A matching `session.step.ended` with `stop`, `length` or `tool-calls` confirms the dispatch model. Success without a usable model is unknown. A failed step has no serving model. A retry with the same ID retains the first group and updates the dispatch evidence. Only a resolution after `session.retry.scheduled` can replace the routing decision for that ID.
 4. A scheduled substitution needs both a routing decision and a successful step on its target. Only the final target gets credit. A pause, manual selection or retained session pin alone cannot establish a new decision.
 
 For a queued or busy prompt after restart, the observer can read the existing local restoration record. This recovers the preferred model without treating the retained pin as a new scheduled decision.
