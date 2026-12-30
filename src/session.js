@@ -23,7 +23,7 @@ export function sessionQueue() {
 
 // The prompt hook runs before admission. A subsequent prompt can fail, or a user
 // can change models between turns, so the live selection always takes precedence.
-export async function installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn }) {
+export async function installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn, steps }) {
   const switching = router.crossProvider && router.sources.length && router.kinds.includes("primary")
   const decisions = sessionQueue()
   const checking = new Set()
@@ -53,11 +53,15 @@ export async function installSessionSwitcher(ctx, router, { now, note, pauses, p
     const key = "session:" + sessionID
     const session = await ctx.session.get({ sessionID })
     note(sessionID)
-    if (busy(session)) return note(sessionID, "Session was busy.")
+    if (busy(session)) {
+      if (steps) await steps.recover(sessionID)
+      return note(sessionID, "Session was busy.")
+    }
     // Queued and busy prompts must not displace the active request.
     pending.delete(sessionID)
     const current = session.model
     const saved = await ctx.storage.get(key)
+    const renew = steps?.pin(sessionID, saved && sameModel(current, saved.selected) ? saved : undefined)
     if (saved && !sameModel(current, saved.selected)) {
       await clearRecord(key)
       return
@@ -69,6 +73,10 @@ export async function installSessionSwitcher(ctx, router, { now, note, pauses, p
     const { route, problem, local, catalogue } = await planSession(ctx, router, date, current, preferred, { prompt: true })
     function remember(model, choice) {
       const eligible = choice && localEligibility(router, model, catalogue)
+      if (choice?.crossesProvider && steps) {
+        if (sameModel(current, model)) renew?.(date)
+        else steps.pin(sessionID, { preferred, selected: model }, date)
+      }
       pending.set(sessionID, { model, eligible })
       if (pending.size > 100) pending.delete(pending.keys().next().value)
     }
@@ -132,7 +140,10 @@ export async function installSessionSwitcher(ctx, router, { now, note, pauses, p
 
   const controller = new AbortController()
   const prompt = switching && await ctx.session.hook("prompt", async ({ sessionID, delivery }) => {
-    if (delivery === "queue") return note(sessionID, "Prompt was queued.")
+    if (delivery === "queue") {
+      if (steps) await steps.recover(sessionID)
+      return note(sessionID, "Prompt was queued.")
+    }
     // Let already dispatched selection events enter this session's queue first.
     await setImmediate()
     if (controller.signal.aborted) return

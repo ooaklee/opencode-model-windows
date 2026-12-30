@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { EventEmitter, on } from "node:events"
-import plugin from "../src/index.js"
+import defaultPlugin from "../src/index.js"
 import { parseRef } from "../src/router.js"
 
 export const a = parseRef("deepseek/pro#high")
@@ -8,7 +8,7 @@ export const b = parseRef("zai/glm#low")
 export const c = parseRef("other/model")
 export const window = { days: ["fri"], start: "06:00", end: "10:00" }
 
-export async function fixture(t, options = {}) {
+export async function fixture(t, options = {}, plugin = defaultPlugin) {
   const at = time => Date.parse("2026-12-18T" + time + "Z")
   t.mock.timers.enable({ apis: ["Date"], now: at("06:00") })
   const warnings = t.mock.method(console, "warn", () => {})

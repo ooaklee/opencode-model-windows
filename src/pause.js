@@ -39,7 +39,7 @@ function activeExpiry(end, date) {
   if (Number.isFinite(end) && end > date.getTime()) return end
 }
 
-async function changePause(ctx, action, input, now) {
+async function changePause(ctx, action, input, now, onPaused) {
   const { sessionID, expectedPauseUntil } = input
   try {
     let saved
@@ -70,6 +70,7 @@ async function changePause(ctx, action, input, now) {
     const end = expiry(input.spec, now())
     if (end === undefined) return "Invalid pause. Use 30m, 2h or until HH:mm with a future time today in UTC."
     await ctx.storage.set(pauseKey(sessionID), end)
+    onPaused?.(sessionID)
     return "Routing paused until " + new Date(end).toISOString() + "\n" + selection + "\nPeak rates may apply."
   } catch {
     return "Cannot update the routing pause. Check session status."
@@ -79,7 +80,7 @@ async function changePause(ctx, action, input, now) {
 // Serialise only the final routing action with commands. A pause can still
 // take effect during a slow catalogue lookup, but cannot acknowledge an old
 // selection while a provider switch is already in flight.
-export function pauseControl(ctx, now, note, mutations) {
+export function pauseControl(ctx, now, note, mutations, onPaused) {
   async function active(sessionID) {
     try {
       return Boolean(await pausedUntil(ctx, sessionID, now()))
@@ -92,7 +93,7 @@ export function pauseControl(ctx, now, note, mutations) {
 
   return {
     active,
-    change: (action, input) => mutations.run(input.sessionID, () => changePause(ctx, action, input, now)),
+    change: (action, input) => mutations.run(input.sessionID, () => changePause(ctx, action, input, now, onPaused)),
     clear: id => mutations.run(id, () => ctx.storage.remove(pauseKey(id))),
     whenRunning: (id, task) => mutations.run(id, async () => {
       if (!(await active(id))) return task()

@@ -1,0 +1,29 @@
+# Attributing primary assistant steps
+
+[Issue #31](https://github.com/ooaklee/opencode-model-windows/issues/31) provides an internal observer for the local statistics work. The default plugin does not subscribe to step events. Tests supply a synchronous callback as the second argument to [createPlugin](../src/plugin.js). The collection setting and durable history belong to [#32](https://github.com/ooaklee/opencode-model-windows/issues/32), and the report belongs to [#33](https://github.com/ooaklee/opencode-model-windows/issues/33).
+
+## What counts as a step
+
+One prompt can produce several assistant messages through tool calls. Each primary assistant message for a configured preferred model can produce one row. The consumer replaces the row with the same workspace and step ID whenever it receives an update.
+
+1. The model resolver snapshots the preference and proposed target. For a session switched across providers, the plugin keeps the preference from before the switch.
+2. OpenCode supplies the assistant message ID, agent, dispatch model and UTC start time in milliseconds on `session.step.started`. The observer emits a pending row with the original schedule and first matching window. Excluded dates have a separate flag. The same rules handle overnight windows and allow mode.
+3. A matching `session.step.ended` with `stop`, `length` or `tool-calls` confirms the dispatch model. Success without a usable model is unknown. A failed step has no serving model. A retry with the same ID retains the first group and updates the dispatch evidence.
+4. A scheduled substitution needs both a routing decision and a successful step on its target. Only the final target gets credit. A pause, manual selection or retained session pin alone cannot establish a new decision.
+
+For a queued or busy prompt after restart, the observer can read the existing local restoration record. This recovers the preferred model without treating the retained pin as a new scheduled decision.
+
+The [observer](../src/attribution.js) hashes workspace and step identifiers. Rows contain model and schedule labels, timing and outcome data. They exclude raw session IDs, paths, credentials, prompts, responses, endpoints and provider errors. Observation makes no catalogue or provider requests and sends no telemetry.
+
+## Limits of the evidence
+
+- The resolver has no assistant message ID. The observer matches an eligible resolution by session, agent and timing, using the proposed target to disambiguate concurrent decisions. The observer emits `{ incomplete: true }` if it cannot distinguish two groups, lacks a step ID or loses its subscription. The gap marker does not count as a step.
+- Step events alone do not distinguish primary requests from auxiliary ones. A start without a corresponding resolution or known retry cannot establish coverage. A missing completion leaves the row pending.
+- Confirmation refers to the model reported by OpenCode. A gateway may route the request internally without exposing that choice.
+- The observer checks continuity of a carried fallback for up to eight days between observations. Longer gaps mark coverage as incomplete. The in-memory queues and recent replay cache are bounded. They cannot guarantee deduplication across restarts. A consumer should use the stable row identity when merging updates into history.
+
+## Verification
+
+The [continuous-session smoke test](../scripts/smoke-session.mjs) ran against the packed plugin on OpenCode 2.2.7 and 2.7.0 on macOS. It compares observations with loopback provider requests, checks timestamps against assistant messages and covers queued prompts, a provider switch, a pause, manual selection and an HTTP 400 failure. A controlled plugin clock drives the schedule while OpenCode supplies real start timestamps.
+
+The [event tests](../test/attribution.test.js) and [routing tests](../test/attribution-routing.test.js) simulate event reordering, retries, tool loops, ambiguous evidence and schedule boundaries that are difficult to reproduce reliably through the CLI.
