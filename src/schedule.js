@@ -73,15 +73,18 @@ export function compileSchedule(rule) {
     const inside = Boolean(matchingWindow(parts))
     return mode === "allow" ? inside : !inside
   }
-  available.describe = date => {
+  available.describe = (date, { includeRule } = {}) => {
     // Only status and rules with exclusions need full calendar fields.
     calendar ??= formatter(true)
     const parts = partsAt(date, calendar)
     const day = localDate(parts)
     const skip = excluded.has(day)
+    const range = skip ? undefined : matchingWindow(parts)
     return {
       timezone, local: `${day} ${parts.hour}:${parts.minute}`,
-      window: skip ? undefined : matchingWindow(parts)?.label, excluded: skip,
+      window: range?.label, excluded: skip,
+      ...(includeRule && { mode }),
+      ...(includeRule && range && range.days.size < 7 && { days: weekdays.filter(d => range.days.has(d)) }),
     }
   }
   return available

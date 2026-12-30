@@ -22,6 +22,8 @@ In this offline preview, DeepSeek Flash and V4 Pro share a [named schedule](#sha
 
 ## Install from npm
 
+If npm still lists an earlier version, use the [Git installation](#using-git) to try v0.6.0.
+
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
 ### Configuration
@@ -45,7 +47,7 @@ Both model IDs start with `omni-route/`. The plugin chooses a model for each req
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.5.1",
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
       "options": {
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
@@ -83,7 +85,7 @@ Connect DeepSeek and Z.AI separately in OpenCode. Set `crossProvider` to `true` 
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.5.1",
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
       "options": {
         "crossProvider": true,
         "kinds": ["primary"],
@@ -120,7 +122,7 @@ Run `opencode reload` and **pin DeepSeek V4 Pro in the session**. An agent defau
 If you prefer to manage the dependency yourself, run this command in the directory containing `opencode.jsonc`.
 
 ```sh
-npm install @ooaklee/opencode-model-windows@0.5.1
+npm install @ooaklee/opencode-model-windows@0.6.0
 ```
 
 In [either configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
@@ -136,7 +138,7 @@ npm ci --ignore-scripts
 cd ..
 ```
 
-Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.5.1` with `node ./opencode-model-windows/src/preview.js`.
+Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.6.0` with `node ./opencode-model-windows/src/preview.js`.
 
 <details>
 <summary>Using the original GitHub release archive</summary>
@@ -157,7 +159,7 @@ This archive predates the npm scope and supports same-provider schedules only. S
 Run `--check` before reloading OpenCode or in CI. It validates all plugin rules without a timestamp. Once installed, the check runs offline, leaves your session unchanged and sends no inference requests.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.5.1 --check opencode.jsonc
+npx --yes @ooaklee/opencode-model-windows@0.6.0 --check opencode.jsonc
 ```
 
 The summary counts model rules and windows. Each named schedule’s windows count once, even if several models share it. The check warns if there are no rules, if `kinds` is empty or if a cross-provider rule cannot run because `primary` is missing. By default it reports that the catalogue was not checked.
@@ -175,7 +177,7 @@ opencode api model.list --param "location[directory]=$PWD" | \
 Run the check locally or use the saved file in CI. The check itself never contacts OpenCode.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.5.1 --check opencode.jsonc --catalogue models.json
+npx --yes @ooaklee/opencode-model-windows@0.6.0 --check opencode.jsonc --catalogue models.json
 ```
 
 For example, this `models.json` supports a rule from `lab/primary` to `lab/backup#fast`.
@@ -196,7 +198,7 @@ The command exits with **0** on success, including warnings, or **1** on error. 
 From the directory containing `opencode.jsonc`, preview the same-provider example on a Friday morning.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.5.1 opencode.jsonc 2026-12-18T09:45:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.6.0 opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
 ```text
@@ -277,7 +279,7 @@ Since v0.4.0, you can use `fallbacks` to list models in order of preference. The
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.5.1",
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
       "options": {
         "models": {
           "lab/primary": {
@@ -310,7 +312,7 @@ Define the weekday windows once in `options.schedules.peak`. Both models use the
 {
   "plugins": [
     {
-      "package": "@ooaklee/opencode-model-windows@0.5.1",
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
       "options": {
         "schedules": {
           "peak": {
@@ -396,8 +398,8 @@ Changing the model or variant manually cancels a pending restoration. The plugin
 From the directory containing your cross-provider `opencode.jsonc`, [preview](#preview-without-sending-a-request) the start of each window without sending a provider request.
 
 ```sh
-npx --yes @ooaklee/opencode-model-windows@0.5.1 opencode.jsonc 2026-12-18T01:00:00Z primary
-npx --yes @ooaklee/opencode-model-windows@0.5.1 opencode.jsonc 2026-12-18T06:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.6.0 opencode.jsonc 2026-12-18T01:00:00Z primary
+npx --yes @ooaklee/opencode-model-windows@0.6.0 opencode.jsonc 2026-12-18T06:00:00Z primary
 ```
 
 ## Rules
@@ -447,6 +449,8 @@ These results record earlier tests of the npm tarball on Apple silicon and in em
 The suite uses isolated OpenCode settings, two local mock providers and distinct dummy credentials. No prompts go to live providers.
 
 The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart. The ordered fallback checks cover a missing model, a disabled model and a missing variant. One mock returns HTTP 400 deliberately. The test verifies that the error reaches the CLI and no second request is sent.
+
+The continuous-session test compares [step attribution](./docs/step-attribution.md) with the requests the mock providers received. It checks that each observed step has one pending update and one outcome, and that a rejected request gets no serving model. The default plugin leaves this observer off.
 
 A separate scenario uses a fixed 06:00–10:00 UTC window. Only the plugin’s test clock advances. A response starts on `lab/primary#high` at 05:59:59. A prompt queued at 06:00 waits for that response and uses the same model. The next eligible prompt switches to `other/backup#low`. Pausing until 10:30 keeps that fallback selected at 10:00. After an early resume, the next eligible prompt restores the original pin.
 

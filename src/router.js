@@ -128,9 +128,9 @@ export function createRouter(options) {
     return candidates(source, date, kind).next().value ??
       { target: source, path: [label(source)], crossesProvider: false }
   }
-  function describe(source, date) {
+  function describe(source, date, options) {
     const rule = rules.get(key(source))
-    if (rule) return { name: rule.schedule, ...rule.available.describe(date) }
+    if (rule) return { name: rule.schedule, ...rule.available.describe(date, options) }
   }
   function nextChange(source, date, kind = "primary") {
     if (!enabled.includes(kind) || !rules.has(key(source))) return

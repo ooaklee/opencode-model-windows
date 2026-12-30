@@ -1,3 +1,4 @@
+import { attribution } from "./attribution.js"
 import { createRouter, label, sameModel } from "./router.js"
 import { pauseControl } from "./pause.js"
 import { installSessionSwitcher, sessionQueue } from "./session.js"
@@ -9,11 +10,12 @@ const id = "opencode-model-windows"
 
 // Keep the clock local to this plugin instance. OpenCode and other plugins
 // always use their own clocks, even in the controlled session smoke test.
-export function createPlugin(now = () => new Date()) {
-  return { id, setup: ctx => setup(ctx, now) }
+const systemClock = () => new Date()
+export function createPlugin(now = systemClock, observe) {
+  return { id, setup: ctx => setup(ctx, now, observe) }
 }
 
-async function setup(ctx, now) {
+async function setup(ctx, now, observe) {
   const router = createRouter(ctx.options ?? {})
   // Only retain short diagnostic reasons, never prompts or provider errors.
   const skipped = new Map()
@@ -33,11 +35,22 @@ async function setup(ctx, now) {
   // to the first matching primary request, never cache a catalogue or prompt.
   const pending = new Map()
   const mutations = sessionQueue()
-  const pauses = pauseControl(ctx, now, note, mutations)
+  const steps = observe && router.sources.length && router.kinds.includes("primary")
+    ? attribution(ctx, router, observe)
+    : undefined
+  const pauses = pauseControl(ctx, now, note, mutations, steps?.paused)
 
   async function resolve(event) {
-    const sessionID = event.kind === "primary" ? event.sessionID : undefined
     const date = now()
+    if (!steps) return routeRequest(event, date)
+    const original = event.model
+    const time = Date.now()
+    await routeRequest(event, date)
+    steps.resolved(event, original, time, now === systemClock ? undefined : date)
+  }
+
+  async function routeRequest(event, date) {
+    const sessionID = event.kind === "primary" ? event.sessionID : undefined
     const decision = pending.get(sessionID)
     pending.delete(sessionID)
     const matching = decision && sameModel(decision.model, event.model)
@@ -62,7 +75,7 @@ async function setup(ctx, now) {
     })
   }
 
-  const cleanups = []
+  const cleanups = steps ? [steps.dispose] : []
   const dispose = async () => {
     await Promise.all(cleanups.map(stop => stop()))
     await mutations.drain()
@@ -97,7 +110,7 @@ async function setup(ctx, now) {
       const request = await ctx.session.hook("experimental.model.resolve", resolve)
       cleanups.push(() => request.dispose())
     }
-    cleanups.push(await installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn }))
+    cleanups.push(await installSessionSwitcher(ctx, router, { now, note, pauses, pending, warn, steps }))
     return dispose
   } catch (error) {
     await dispose()

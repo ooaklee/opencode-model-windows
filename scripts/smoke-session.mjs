@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -9,10 +9,50 @@ const preferred = { providerID: 'lab', id: 'primary', variant: 'high' }
 const fallback = { providerID: 'other', id: 'backup', variant: 'low' }
 const manual = { ...fallback, variant: 'manual' }
 
+async function readSteps(file, count, signal) {
+  // The event subscriber can finish just after the session wait endpoint.
+  const limit = Date.now() + 5_000
+  let lines
+  do {
+    lines = (await readFile(file, 'utf8')).split('\n').slice(0, -1)
+    if (lines.length >= count * 2) break
+    await delay(25, undefined, { signal })
+  } while (Date.now() < limit)
+  assert.equal(lines.length, count * 2, 'Expected one pending and one terminal update per configured step')
+  return lines.map(line => JSON.parse(line))
+}
+
+function checkSteps(rows, steps, requests) {
+  const ids = new Set()
+  const workspace = rows[0].workspace
+  const digest = /^[a-f0-9]{64}$/
+  assert.match(workspace, digest)
+  steps.forEach(({ index, preferred, scheduled, window }, i) => {
+    const pending = rows[2 * i]
+    const { id, started } = pending
+    assert.match(id, digest)
+    assert.ok(!ids.has(id), 'Step IDs must be unique even for queued prompts')
+    ids.add(id)
+    assert.ok(Number.isSafeInteger(started) && started > 0)
+    const shared = { id, workspace, started, preferred, schedule: 'peak', timezone: 'UTC', ...(window && { window }) }
+    assert.deepEqual(pending, { ...shared, outcome: 'pending', scheduled: false })
+    const { provider, model } = requests[index]
+    assert.deepEqual(rows[2 * i + 1], model === 'rejected'
+      ? { ...shared, outcome: 'failed', scheduled: false }
+      : { ...shared, outcome: 'served', scheduled, serving: provider + '/' + model })
+  })
+}
+
 export async function continuousSession({ binary, cwd, env, signal, project, root, config, lab, requestLog }) {
   // Load the installed plugin with a clock that only this test controls.
   const clock = join(root, 'time.txt')
-  const at = time => writeFile(clock, '2026-12-18T' + time + 'Z')
+  const observations = join(root, 'steps.ndjson')
+  await writeFile(observations, '')
+  let window
+  const at = time => {
+    window = time >= '06:00:00' && time < '10:00:00' ? '06:00–10:00' : undefined
+    return writeFile(clock, '2026-12-18T' + time + 'Z')
+  }
   await at('05:59:59')
   const fixture = join(root, 'controlled')
   await mkdir(fixture)
@@ -21,9 +61,12 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
   }))
   const plugin = pathToFileURL(join(project, 'src', 'plugin.js')).href
   await writeFile(join(fixture, 'index.js'), `
-    import { readFileSync } from 'node:fs'
+    import { appendFileSync, readFileSync } from 'node:fs'
     import { createPlugin } from ${JSON.stringify(plugin)}
-    export default createPlugin(() => new Date(readFileSync(${JSON.stringify(clock)}, 'utf8')))
+    export default createPlugin(
+      () => new Date(readFileSync(${JSON.stringify(clock)}, 'utf8')),
+      step => appendFileSync(${JSON.stringify(observations)}, JSON.stringify(step) + '\\n'),
+    )
   `)
   const options = {
     crossProvider: true,
@@ -31,12 +74,14 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     models: {
       'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' },
       'lab/unrelated': { schedule: 'peak', fallback: 'lab/backup' },
+      'lab/rejected': { schedule: 'peak', fallback: 'lab/backup' },
     },
   }
   await writeFile(env.OPENCODE_CONFIG, JSON.stringify({ ...config, plugins: [{ package: fixture, options }] }))
 
   const offset = requestLog.length
   const expected = []
+  const steps = []
   const server = { binary, cwd, env, signal }
   function client(url, authorization) {
     async function api(path, method = 'GET', body) {
@@ -94,8 +139,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
 
   await withServer(server, async (...args) => {
     const { api, pin, command } = client(...args)
-    async function prompt(session, target, delivery) {
+    async function prompt(session, target, { delivery, source = target, scheduled = false } = {}) {
       const marker = 'smoke-turn-' + (expected.length + 1)
+      const preferred = source.providerID + '/' + source.id
+      if (options.models[preferred]) steps.push({ index: expected.length, preferred, scheduled, window })
       expected.push({
         marker, provider: target.providerID, model: target.id, variant: target.variant,
         stream: true, authenticated: true,
@@ -103,10 +150,10 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       return api(session + '/prompt', 'POST', { text: marker, delivery })
     }
 
-    async function check(session, target) {
+    async function check(session, target, outcome = 'succeeded') {
       await api('experimental/' + session + '/wait', 'POST')
       const state = await api(session)
-      assert.equal(state.outcome, 'succeeded')
+      assert.equal(state.outcome, outcome)
       assert.deepEqual(state.model, target)
       assert.deepEqual(await api(session + '/inbox'), [])
       assert.deepEqual(requestLog.slice(offset), expected)
@@ -114,7 +161,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
 
     async function changeVariant() {
       const changed = await pin()
-      await prompt(changed, fallback)
+      await prompt(changed, fallback, { source: preferred, scheduled: true })
       await check(changed, fallback)
       await api(changed + '/model', 'POST', { model: manual })
       assert.deepEqual((await api(changed)).model, manual)
@@ -132,7 +179,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       assert.deepEqual(requestLog.slice(offset), expected)
       assert.match(await status(), /Last confirmed: unknown/)
       await at('06:00:00')
-      const queued = await prompt(session, preferred, 'queue')
+      const queued = await prompt(session, preferred, { delivery: 'queue' })
       assert.equal(queued.delivery, 'queue')
       assert.deepEqual((await api(session + '/inbox')).map(item => item.id), [queued.id])
       assert.deepEqual((await api(session)).model, preferred)
@@ -154,7 +201,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     })
     assert.deepEqual((await api(session)).model, preferred)
 
-    await prompt(session, fallback)
+    await prompt(session, fallback, { source: preferred, scheduled: true })
     await check(session, fallback)
     console.log('PASS: next eligible prompt at 06:00 → other/backup#low')
 
@@ -163,7 +210,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await prompt(paused, local)
     await check(paused, local)
     await at('08:30:00')
-    await prompt(paused, { providerID: 'lab', id: 'backup' })
+    await prompt(paused, { providerID: 'lab', id: 'backup' }, { source: local, scheduled: true })
     await check(paused, local)
     console.log('PASS: same-provider pause survives restart and expires at 08:30 without changing the pin')
 
@@ -181,7 +228,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
 
     await at('10:00:00')
     assert.match(await status(), /Predicted: other\/backup#low/)
-    await prompt(session, fallback)
+    await prompt(session, fallback, { source: preferred })
     await check(session, fallback)
     assert.match(await command(session, 'resume', undefined, 'other/backup#low', '2026-12-18T10:30:00.000Z'), /resumed/i)
     assert.equal((await command(session, 'panel')).pauseUntil, 'none')
@@ -202,6 +249,16 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await prompt(reselected, fallback)
     await check(reselected, fallback)
     console.log('PASS: 10:00 → other/backup#low (manual reselection preserved)')
+
+    const rejected = { providerID: 'lab', id: 'rejected', variant: 'default' }
+    const failed = await pin(rejected)
+    await prompt(failed, { providerID: 'lab', id: 'rejected' })
+    await check(failed, rejected, 'failed')
+    const rows = await readSteps(observations, steps.length, signal)
+    checkSteps(rows, steps, requestLog.slice(offset))
+    // The controlled schedule clock must never replace OpenCode's actual start times.
+    assert.deepEqual([rows[0].started, rows[2].started], replies.map(m => m.time.created).sort((a, b) => a - b))
+    console.log('PASS: pending and completed steps match mock providers, with no serving model for HTTP 400')
   })
   assert.deepEqual(requestLog.slice(offset), expected, 'Unexpected provider traffic during the server lifetime')
 }
