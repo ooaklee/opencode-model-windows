@@ -31,18 +31,27 @@ async function setup(t, statistics = enabled) {
   f.catalogue.push(parseRef("lab/other"), parseRef("lab/third"))
   Object.assign(f.sessions.one, { id: "one", location: { ...f.ctx.location } })
   async function emit(type, assistantMessageID, extra = {}) {
-    f.events.emit("event", { type: "session.step." + type, data: {
+    f.events.emit("event", { type: "session." + type, data: {
       sessionID: "one", agent: "worker", assistantMessageID, ...extra,
     } })
     await setImmediate()
   }
-  async function start(id, source = "lab/main") {
+  const retry = id => emit("retry.scheduled", id)
+  async function resolve(source = "lab/main") {
     const event = { model: parseRef(source), sessionID: "one", agent: "worker", kind: "primary" }
     await f.hooks.get("experimental.model.resolve")(event)
-    await emit("started", id, { model: event.model, started: Date.now(), prompt: "secret-text", url: "https://private" })
     return event.model
   }
-  return { f, emit, start, end: id => emit("ended", id, { finish: "stop", response: "secret-response" }) }
+  const dispatch = (id, model) => emit("step.started", id, {
+    model, started: Date.now(), prompt: "secret-text", url: "https://private",
+  })
+  async function start(id, source) {
+    const model = await resolve(source)
+    await dispatch(id, model)
+    return model
+  }
+  const end = id => emit("step.ended", id, { finish: "stop", response: "secret-response" })
+  return { f, resolve, dispatch, start, retry, end }
 }
 
 test("collection requires an explicit boolean opt-in", () => {
@@ -128,6 +137,7 @@ test("the start day determines UTC expiry even for late completions and paginate
   const report = await h.read()
   assert.equal(report.from, "2027-01-02")
   assert.equal(report.to, "2027-01-08")
+  assert.equal(report.incomplete, false)
   assert.deepEqual(report.rows.map(row => row.outcome), ["failed", "pending"])
   assert.equal(report.rows[0].serving, undefined)
   assert.equal(historyKeys(f).length, 2)
@@ -167,24 +177,26 @@ test("clear survives late completions, restart and replay but accepts a new step
   f.time("06:01")
   const h = open(t, f.ctx)
   await h.start(first)
-  assert.deepEqual((await h.read()).rows, [])
+  const cleared = await h.read()
+  assert.deepEqual(cleared.rows, [])
+  assert.equal(cleared.incomplete, false)
   await start("new")
   await end("new")
   assert.equal((await h.read()).rows.length, 1)
 })
 
 test("conflicting dispatches cannot earn credit and a retry after restart can change the serving model", async t => {
-  const { f, start, emit, end } = await setup(t)
+  const { f, start, dispatch, end } = await setup(t)
   await start("conflict")
-  await emit("started", "conflict", { model: parseRef("lab/third"), started: Date.now() })
+  await dispatch("conflict", parseRef("lab/third"))
   await end("conflict")
   f.time("06:02")
   await start("retry")
   await f.restart()
   f.time("06:03")
-  await emit("started", "retry", { model: parseRef("lab/third"), started: Date.now() })
+  await dispatch("retry", parseRef("lab/third"))
   await end("retry")
-  await emit("started", "unrelated", { model: parseRef("lab/third"), started: Date.now() })
+  await dispatch("unrelated", parseRef("lab/third"))
   await end("unrelated")
   const { rows } = await open(t, f.ctx).read()
   assert.equal(rows.length, 2)
@@ -197,8 +209,8 @@ test("conflicting dispatches cannot earn credit and a retry after restart can ch
 })
 
 test("lost attribution and failed writes leave a persistent gap for the affected days only", async t => {
-  const { f, start, end, emit } = await setup(t)
-  await emit("started", undefined, { started: Date.now() })
+  const { f, start, end, dispatch } = await setup(t)
+  await dispatch()
   await f.restart()
   const reader = open(t, f.ctx, false)
   assert.equal((await reader.read()).incomplete, true)
@@ -208,8 +220,8 @@ test("lost attribution and failed writes leave a persistent gap for the affected
     if (key.includes(":day:") && !key.endsWith(":gap")) throw new Error("private-credential")
     return set(key, value)
   }
-  const dispatch = await start("lost", "lab/second")
-  assert.equal(dispatch.id, "third")
+  const model = await start("lost", "lab/second")
+  assert.equal(model.id, "third")
   await end("lost")
   await f.restart()
   f.ctx.storage.set = set
@@ -293,7 +305,7 @@ test("malformed records and scans never leak payloads or delete another namespac
 })
 
 test("failed retry persistence cannot give an old fallback credit for serving", async t => {
-  const { f, start, end, emit } = await setup(t)
+  const { f, start, end, dispatch } = await setup(t)
   await start("retry")
   const h = open(t, f.ctx, false)
   await h.read()
@@ -303,7 +315,7 @@ test("failed retry persistence cannot give an old fallback credit for serving", 
     await set(key, value)
   }
   f.time("06:01")
-  await emit("started", "retry", { model: parseRef("lab/third"), started: Date.now() })
+  await dispatch("retry", parseRef("lab/third"))
   await end("retry")
   const report = await h.read()
   assert.equal(report.incomplete, true)
@@ -312,17 +324,16 @@ test("failed retry persistence cannot give an old fallback credit for serving", 
 })
 
 test("a delayed or replayed completion after restart preserves the next decision in the same session", async t => {
-  const { f, start, end, emit } = await setup(t)
+  const { f, start, end, resolve, dispatch } = await setup(t)
   await start("A")
   await start("B", "lab/second")
   await end("B")
   await f.restart()
   f.time("06:02")
-  const event = { model: parseRef("lab/main"), sessionID: "one", agent: "worker", kind: "primary" }
-  await f.hooks.get("experimental.model.resolve")(event)
+  const model = await resolve()
   await end("A")
   await end("B")
-  await emit("started", "C", { model: event.model, started: Date.now() })
+  await dispatch("C", model)
   await end("C")
   const report = await open(t, f.ctx, false).read()
   assert.equal(report.rows.length, 3)
@@ -331,10 +342,9 @@ test("a delayed or replayed completion after restart preserves the next decision
 })
 
 test("retrying a cleared step with a later dispatch time cannot restore it", async t => {
-  const { f, start, end } = await setup(t)
+  const { f, start, retry, end } = await setup(t)
   await start("cleared")
-  f.events.emit("event", { type: "session.retry.scheduled", data: { sessionID: "one", assistantMessageID: "cleared" } })
-  await setImmediate()
+  await retry("cleared")
   assert.match(await f.rpc.clearStats(confirm), /^Routing history cleared/)
   const key = historyKeys(f).find(key => key.includes(":day:"))
   assert.equal(f.store.get(key), false)
@@ -343,14 +353,350 @@ test("retrying a cleared step with a later dispatch time cannot restore it", asy
   await start("cleared")
   await end("cleared")
   const h = open(t, f.ctx, false)
-  assert.deepEqual((await h.read()).rows, [])
+  const cleared = await h.read()
+  assert.deepEqual(cleared.rows, [])
+  assert.equal(cleared.incomplete, false)
   t.mock.timers.setTime(Date.parse("2026-12-25T00:00Z"))
-  await h.read()
+  assert.equal((await h.read()).incomplete, false)
   assert.equal(f.store.has(key), false)
 })
 
+for (const nextDay of [false, true]) {
+  const when = nextDay ? "the next day with another restart" : "the same day"
+  test("a failed retry lookup cannot credit the original dispatch on " + when, async t => {
+    const { f, start, retry, dispatch, end } = await setup(t)
+    await start("A")
+    await retry("A")
+    await f.restart()
+    if (nextDay) t.mock.timers.setTime(Date.parse("2026-12-19T06:03Z"))
+    else f.time("06:03")
+    const { get } = f.ctx.storage
+    let failed = false
+    f.ctx.storage.get = async key => {
+      if (!failed && key.includes(":day:")) {
+        failed = true
+        throw new Error("read failed")
+      }
+      return get(key)
+    }
+    await dispatch("A", parseRef("lab/third"))
+    if (nextDay) await f.restart()
+    f.ctx.storage.get = get
+    assert.equal(failed, true)
+    await end("A")
+    await f.restart()
+    const report = await f.rpc.stats({ sessionID: "one" })
+    assert.doesNotMatch(report, /lab\/other\s+1\/1|Scheduled fallback\s+1\/1/)
+    assert.match(report, /Incomplete coverage/)
+    assert.match(report, /Unknown\s+1\/1/)
+    assert.match(report, /Scheduled fallback\s+0\/1/)
+  })
+}
+
+for (const clear of [false, true]) {
+  test("a " + (clear ? "cleared" : "pending") + " retry after restart preserves a new step's decision", async t => {
+    const { f, start, retry, resolve, dispatch, end } = await setup(t)
+    const a = await start("A")
+    await retry("A")
+    if (clear) assert.match(await f.rpc.clearStats(confirm), /^Routing history cleared/)
+    await f.restart()
+    f.time("06:03")
+    const b = await resolve("lab/second")
+    f.time("06:04")
+    await dispatch("A", a)
+    f.time("06:05")
+    await dispatch("B", b)
+    await end("B")
+    f.time("10:01")
+    await end("A")
+    await f.restart()
+    const { rows, incomplete } = await open(t, f.ctx, false).read()
+    assert.equal(rows.length, clear ? 1 : 2)
+    assert.equal(rows.some(row => row.preferred === "lab/main"), !clear)
+    const fresh = rows.find(row => row.preferred === "lab/second")
+    assert.equal(fresh?.serving, "lab/third")
+    assert.equal(fresh.scheduled, true)
+    assert.equal(incomplete, false)
+  })
+}
+
+for (const when of ["before", "after"]) {
+  test("a retry scheduled " + when + " restart can consume its own fresh resolution", async t => {
+    const { f, resolve, dispatch, start, retry, end } = await setup(t)
+    await resolve()
+    await dispatch("A", parseRef("lab/main")) // A later hook overrode the scheduled fallback.
+    if (when === "before") await retry("A")
+    await f.restart()
+    if (when === "after") await retry("A")
+    f.time("06:03")
+    await start("A")
+    await end("A")
+    f.time("06:04")
+    await resolve("lab/second")
+    await dispatch("B", parseRef("lab/other")) // Same target as A, different preference.
+    await end("B")
+    const { rows, incomplete } = await open(t, f.ctx, false).read()
+    assert.equal(incomplete, false)
+    assert.equal(rows.length, 2)
+    assert.equal(rows.find(r => r.preferred === "lab/main")?.scheduled, true)
+    assert.equal(rows.find(r => r.preferred === "lab/second")?.scheduled, false)
+  })
+}
+
+for (const variant of ["high", "low", undefined]) {
+  test("retry after restart checks the scheduled variant against " + (variant ?? "default"), async t => {
+    const { f, start, dispatch, retry, end } = await setup(t)
+    f.ctx.options.models["lab/main"].fallback = "lab/other#high"
+    f.catalogue.find(m => m.id === "other").variants = [{ id: "high" }, { id: "low" }]
+    await f.restart()
+    assert.equal((await start("A")).variant, "high")
+    await retry("A")
+    await f.restart()
+    f.time("06:02")
+    await dispatch("A", { ...parseRef("lab/other"), variant })
+    await end("A")
+    const { rows, incomplete } = await open(t, f.ctx, false).read()
+    assert.equal(incomplete, false)
+    assert.equal(rows[0].serving, "lab/other")
+    assert.equal(rows[0].scheduled, variant === "high")
+    assert.ok(historyKeys(f).every(key => !Object.hasOwn(f.store.get(key), "variant")))
+  })
+}
+
+test("a used retry marker cannot consume a later decision for the same route", async t => {
+  const { f, start, resolve, dispatch, retry, end } = await setup(t)
+  const a = await start("A")
+  await retry("A")
+  await f.restart()
+  f.time("06:03")
+  await dispatch("A", a)
+  await f.restart()
+  f.time("06:04")
+  const b = await resolve()
+  await dispatch("A", a)
+  await dispatch("B", b)
+  await end("B")
+  await end("A")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, false)
+  assert.equal(rows.length, 2)
+  assert.ok(rows.every(row => row.scheduled))
+})
+
+test("a resolution during a delayed lookup cannot change an earlier dispatch in the same millisecond", async t => {
+  const { f, resolve, dispatch, end } = await setup(t)
+  await resolve()
+  const { get } = f.ctx.storage
+  const delay = Promise.withResolvers()
+  let waiting = false
+  f.ctx.storage.get = async key => {
+    if (key.includes(":day:")) {
+      waiting = true
+      await delay.promise
+    }
+    return get(key)
+  }
+  let b
+  try {
+    await dispatch("A", parseRef("lab/third"))
+    assert.equal(waiting, true)
+    b = await resolve("lab/second")
+  } finally {
+    f.ctx.storage.get = get
+    delay.resolve()
+  }
+  await dispatch("B", b)
+  await end("B")
+  await end("A")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, false)
+  assert.equal(rows.length, 2)
+  assert.ok(rows.every(row => row.serving === "lab/third"))
+  assert.equal(rows.find(r => r.preferred === "lab/main")?.scheduled, false)
+  assert.equal(rows.find(r => r.preferred === "lab/second")?.scheduled, true)
+})
+
+async function failedRetry(t) {
+  const helpers = await setup(t)
+  const { f, start, retry, dispatch } = helpers
+  const a = await start("A")
+  await retry("A")
+  await f.restart()
+  f.time("06:01")
+  const { set } = f.ctx.storage
+  f.ctx.storage.set = async (key, value) => {
+    if (value.outcome === "pending") throw new Error("write failed")
+    return set(key, value)
+  }
+  await dispatch("A", a)
+  f.ctx.storage.set = set
+  await f.restart()
+  return { ...helpers, a }
+}
+
+test("a failed retry write cannot leave a reusable retry flag after restart", async t => {
+  const { f, a, resolve, dispatch, end } = await failedRetry(t)
+  const b = await resolve()
+  await dispatch("A", a)
+  await dispatch("B", b)
+  await end("A")
+  await end("B")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, true)
+  assert.deepEqual(rows.map(r => r.outcome).sort(), ["served", "unknown"])
+  assert.equal(rows.find(r => r.outcome === "served").scheduled, true)
+})
+
+for (const restart of [false, true]) {
+  const when = restart ? "after another restart" : "immediately"
+  test("a fresh retry after storage recovers consumes its own decision " + when, async t => {
+    const { f, a, start, retry, resolve, dispatch, end } = await failedRetry(t)
+    f.time("06:02")
+    await retry("A")
+    if (restart) await f.restart()
+    await start("A")
+    await end("A")
+    f.time("06:03")
+    await resolve("lab/second")
+    await dispatch("B", a)
+    await end("B")
+    const { rows } = await open(t, f.ctx, false).read()
+    assert.equal(rows.find(r => r.preferred === "lab/main")?.outcome, "unknown")
+    assert.equal(rows.find(r => r.preferred === "lab/second")?.scheduled, false)
+  })
+}
+
+test("a failed dispatch lookup cannot leave a stale resolution for the next step", async t => {
+  const { f, start, retry, resolve, dispatch, end } = await setup(t)
+  await start("A")
+  await retry("A")
+  await f.restart()
+  f.time("06:01")
+  const a = await resolve()
+  const { get } = f.ctx.storage
+  f.ctx.storage.get = async key => {
+    if (key.includes(":day:")) throw new Error("read failed")
+    return get(key)
+  }
+  await dispatch("A", a)
+  f.ctx.storage.get = get
+  await end("A")
+  f.time("06:02")
+  await resolve("lab/second")
+  await dispatch("B", a) // A later hook selected the same model as A.
+  await end("B")
+  const { rows } = await open(t, f.ctx, false).read()
+  assert.equal(rows.find(r => r.preferred === "lab/main")?.outcome, "unknown")
+  assert.equal(rows.find(r => r.preferred === "lab/second")?.scheduled, false)
+})
+
+test("an ambiguous retry confirms service but cannot credit an earlier fallback", async t => {
+  const { f, start, retry, resolve, dispatch, end } = await setup(t)
+  await start("A")
+  await retry("A")
+  f.ctx.options.models["lab/main"].fallback = "lab/third"
+  await f.restart()
+  f.time("06:01")
+  const model = await resolve("lab/main#high")
+  await resolve("lab/main#low")
+  await dispatch("A", model)
+  await end("A")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, true)
+  assert.equal(rows[0].serving, "lab/third")
+  assert.equal(rows[0].scheduled, false)
+})
+
+for (const problem of ["missing start", "invalid timestamp", "failed retry write", "invalid stored time"]) {
+  test("a retry with " + problem + " cannot confirm the earlier dispatch", async t => {
+    const { f, start, retry, dispatch, end } = await setup(t)
+    await start("A")
+    const { set } = f.ctx.storage
+    if (problem === "failed retry write") f.ctx.storage.set = async (key, value) => {
+      if (value.retry) throw new Error("write failed")
+      return set(key, value)
+    }
+    if (problem === "missing start" || problem === "failed retry write") await retry("A")
+    f.ctx.storage.set = set
+    if (problem === "invalid stored time") {
+      const row = [...f.store.values()].find(value => value.outcome === "pending")
+      row.lastStart = Date.now() + 86400000
+    }
+    await f.restart()
+    f.time("06:01")
+    if (problem === "invalid stored time") await dispatch("A", parseRef("lab/third"))
+    if (problem === "invalid timestamp") {
+      f.events.emit("event", { type: "session.step.started", data: {
+        sessionID: "one", assistantMessageID: "A", model: parseRef("lab/third"),
+      } })
+      await setImmediate()
+    }
+    await end("A")
+    const { rows, incomplete } = await open(t, f.ctx, false).read()
+    assert.equal(incomplete, true)
+    assert.equal(rows[0].outcome, "unknown")
+    assert.equal(rows[0].scheduled, false)
+  })
+}
+
+test("an unmatched start cannot discard decisions made before its completion", async t => {
+  const { f, resolve, dispatch, end } = await setup(t)
+  const a = await resolve()
+  await f.restart()
+  await dispatch("A", a)
+  const b = await resolve("lab/second")
+  await end("A")
+  await dispatch("B", b)
+  await end("B")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, true)
+  assert.deepEqual(rows.map(r => r.preferred), ["lab/second"])
+})
+
+test("a missing pending row at completion leaves a persistent warning until the step expires", async t => {
+  const { f, start, end } = await setup(t)
+  await start("lost")
+  const key = historyKeys(f).find(key => f.store.get(key)?.outcome === "pending")
+  assert.ok(f.store.delete(key))
+  await end("lost")
+  await f.restart()
+  assert.match(await f.rpc.stats({ sessionID: "one" }), /Incomplete coverage/)
+  t.mock.timers.setTime(Date.parse("2026-12-25T00:00Z"))
+  assert.match(await f.rpc.stats({ sessionID: "one" }), /No observations in this period/)
+})
+
+test("a late retry of an expired step does not create a coverage warning", async t => {
+  const { f, start, dispatch, end } = await setup(t)
+  await start("expired")
+  t.mock.timers.setTime(Date.parse("2026-12-25T00:00Z"))
+  await dispatch("expired", parseRef("lab/other"))
+  await end("expired")
+  assert.match(await f.rpc.stats({ sessionID: "one" }), /No observations in this period/)
+})
+
+test("a restart between primary resolution and dispatch cannot silently lose coverage", async t => {
+  const { f, resolve, dispatch, end } = await setup(t)
+  const model = await resolve()
+  await f.restart()
+  await dispatch("A", model)
+  await end("A")
+  await f.restart()
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, true)
+  assert.deepEqual(rows, [])
+})
+
+test("an unrelated dispatch without a resolution does not create a coverage warning", async t => {
+  const { f, dispatch, end } = await setup(t)
+  await dispatch("untracked", parseRef("lab/unconfigured"))
+  await end("untracked")
+  const { rows, incomplete } = await open(t, f.ctx, false).read()
+  assert.equal(incomplete, false)
+  assert.deepEqual(rows, [])
+})
+
 test("failed retry writes after restart invalidate stale evidence across a second restart", async t => {
-  const { f, start, end, emit } = await setup(t)
+  const { f, start, end, dispatch } = await setup(t)
   await start("retry")
   await f.restart()
   const { set } = f.ctx.storage
@@ -359,7 +705,7 @@ test("failed retry writes after restart invalidate stale evidence across a secon
     await set(key, value)
   }
   f.time("06:01")
-  await emit("started", "retry", { model: parseRef("lab/third"), started: Date.now() })
+  await dispatch("retry", parseRef("lab/third"))
   await f.restart()
   f.ctx.storage.set = set
   await end("retry")

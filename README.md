@@ -328,7 +328,9 @@ The period covers today and the previous six UTC calendar days. The plugin group
 
 Each percentage uses all observed steps in its group, including **Unknown** (the step succeeds but the serving model is unclear), **Failed** and **Pending**. A late completion replaces the pending entry, keeping the total unchanged. Reopen the report to see updates.
 
-- **Incomplete coverage** means the plugin lacks some evidence. Percentages use only the recorded steps.
+Retries count once under the original preference and window. If a retry succeeds but the plugin loses the evidence of which model served it, the report shows **Unknown** and gives no scheduled fallback credit.
+
+- **Incomplete coverage** means the plugin lacks some evidence. For example, a restart between model selection and dispatch can leave a step unaccounted for. Percentages use only the recorded steps.
 - **No observations** means the period contains no recorded steps. The report shows no percentages.
 - **Routing history unavailable** means the plugin cannot read the history.
 
