@@ -389,3 +389,19 @@ test("a retry cannot claim a resolution queued before the retry was scheduled", 
   await end("B")
   assert.deepEqual(updates.map(row => row.outcome), ["pending", "pending", "served", "served"])
 })
+
+test("overflow cannot give an evicted auxiliary dispatch credit for a later primary", async t => {
+  const { f, resolve, start, end, updates } = await setup(t)
+  const auxiliary = await resolve(target, "one", "compaction")
+  for (let i = 0; i < 15; i++) await resolve("lab/third")
+  await resolve()
+  await start("delayed", auxiliary)
+  await end("delayed")
+  assert.deepEqual(updates, [{ incomplete: true }])
+
+  f.events.emit("event", { type: "session.execution.succeeded", data: { sessionID: "one" } })
+  await setImmediate()
+  await start("next", await resolve())
+  await end("next")
+  assert.equal(updates.at(-1).scheduled, true)
+})

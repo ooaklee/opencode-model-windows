@@ -20,7 +20,9 @@ The [observer](../src/attribution.js) hashes workspace and step identifiers. Row
 - The resolver has no assistant message ID. The observer matches an eligible resolution by session, agent and timing, using the proposed target to disambiguate concurrent decisions. The observer emits `{ incomplete: true }` if it cannot distinguish two groups, lacks a step ID or loses its subscription. The gap marker does not count as a step.
 - Step events alone do not distinguish primary requests from auxiliary ones. A start without a corresponding resolution or known retry cannot establish coverage. A missing completion leaves the row pending.
 - Confirmation refers to the model reported by OpenCode. A gateway may route the request internally without exposing that choice.
-- The observer checks continuity of a carried fallback for up to eight days between observations. Longer gaps mark coverage as incomplete. The in-memory queues and recent replay cache are bounded. They cannot guarantee deduplication across restarts. A consumer should use the stable row identity when merging updates into history.
+- The observer checks continuity of a carried fallback for up to eight days between observations. Longer gaps mark coverage as incomplete.
+- If a session accumulates more than 16 unmatched resolutions, the observer flags a gap and stops matching new steps in that session until the execution ends.
+- The in-memory queues and recent replay cache are bounded. They cannot guarantee deduplication across restarts. A consumer should use the stable row identity when merging updates into history.
 
 ## Verification
 

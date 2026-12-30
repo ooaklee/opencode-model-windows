@@ -94,14 +94,20 @@ export function attribution(ctx, router, observe) {
     // Retain only the dispatch signature of unrelated requests. Otherwise
     // a concurrent compaction can be mistaken for a primary step.
     const tracked = primary && router.sources.includes(key(source))
-    const queue = decisions.get(sessionID) ?? []
+    const queue = decisions.get(sessionID)
+    if (queue === null) return
+    // Even an auxiliary signature can disambiguate a delayed start. After
+    // overflow, resume matching only at the next execution boundary.
+    if (queue?.length === 16) {
+      decisions.set(sessionID, null)
+      return gap()
+    }
     const dispatch = { agent, target: ref(model), time, sequence: ++sequence }
     if (tracked) Object.assign(dispatch, {
       source: ref(source), clock, routed: !sameModel(original, model), proof: owned?.proof,
     })
-    queue.push(dispatch)
-    if (queue.length > 16 && queue.shift().source) gap()
-    remember(decisions, sessionID, queue)
+    if (queue) queue.push(dispatch)
+    else remember(decisions, sessionID, [dispatch])
   }
 
   // A tool loop can keep a session pin after the original window ends.
