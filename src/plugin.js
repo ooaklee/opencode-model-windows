@@ -1,3 +1,4 @@
+import { createHistory } from "./history.js"
 import { attribution } from "./attribution.js"
 import { createRouter, label, sameModel } from "./router.js"
 import { pauseControl } from "./pause.js"
@@ -35,8 +36,10 @@ async function setup(ctx, now, observe) {
   // to the first matching primary request, never cache a catalogue or prompt.
   const pending = new Map()
   const mutations = sessionQueue()
-  const steps = observe && router.sources.length && router.kinds.includes("primary")
-    ? attribution(ctx, router, observe)
+  const history = createHistory(ctx, router.statistics.enabled)
+  const collecting = router.statistics.enabled ? history : undefined
+  const steps = collecting || (observe && router.sources.length && router.kinds.includes("primary"))
+    ? attribution(ctx, router, observe, collecting)
     : undefined
   const pauses = pauseControl(ctx, now, note, mutations, steps?.paused)
 
@@ -79,10 +82,12 @@ async function setup(ctx, now, observe) {
   const dispose = async () => {
     await Promise.all(cleanups.map(stop => stop()))
     await mutations.drain()
+    await history.dispose()
   }
   try {
     if (ctx.rpc?.register) {
       const registration = await ctx.rpc.register(statusRpc, {
+        clearStats: history.clear,
         pause(input) {
           return pauses.change("pause", input)
         },

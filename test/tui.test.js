@@ -6,6 +6,7 @@ import tui from "../src/tui.js"
 
 function fixture(reply = async () => "Preferred model: lab/primary", confirm = async () => true) {
   const route = { type: "session", sessionID: "ses_one" }
+  const location = {}
   const calls = []
   const dialogs = []
   const confirmations = []
@@ -20,7 +21,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
           calls.push([name, ...args])
           return reply()
         }
-        return { status: call("status"), pause: call("pause"), resume: call("resume") }
+        return { status: call("status"), pause: call("pause"), resume: call("resume"), clearStats: call("clearStats") }
       },
     },
     keymap: {
@@ -31,7 +32,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
         panel = layer.commands[1]
       },
     },
-    data: { session: { get: id => ({ model, location: { directory: "/project/" + id } }) } },
+    data: { session: { get: id => ({ model, location: { directory: "/project/" + id, ...location } }) } },
     ui: {
       router: { current: () => route },
       dialog: {
@@ -41,7 +42,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
       toast: { show: options => warnings.push(options.message) },
     },
   })
-  return { route, command, panel, calls, dialogs, warnings, confirmations, model, dispose }
+  return { route, location, command, panel, calls, dialogs, warnings, confirmations, model, dispose }
 }
 
 test("the installed panel view parses without a JSX transform", () => {
@@ -163,7 +164,10 @@ test("a confirmation for an earlier selection cannot pause the replacement model
 
 test("invalid commands never display or forward arbitrary input", async () => {
   const f = fixture()
-  const invalid = ["pause", "pause 0m", "pause -1h", "pause until 24:00", "pause 1h private-input", "resume private-input"]
+  const invalid = [
+    "pause", "pause 0m", "pause -1h", "pause until 24:00", "pause 1h private-input",
+    "resume private-input", "stats clear private-input", "clearStats",
+  ]
   for (const command of invalid) await f.command.run(command)
   assert.equal(f.warnings.length, invalid.length)
   assert.doesNotMatch(f.warnings.join(" "), /private-input/)
@@ -180,4 +184,67 @@ test("an unconfirmed mutation does not leak server errors or claim the operation
     assert.match(message, /check .*status/i)
     assert.doesNotMatch(message, /private-data|paused|resumed/i)
   }
+})
+
+test("stats clear explains the workspace scope before sending explicit confirmation", async () => {
+  const f = fixture(async () => "Routing history cleared.")
+  f.location.workspaceID = "one"
+  const pending = f.command.run(" stats clear ")
+  assert.deepEqual(f.calls, [])
+  const [prompt] = f.confirmations
+  assert.match(prompt.message, /all sessions in this workspace/i)
+  assert.match(prompt.message, /cannot undo/i)
+  assert.deepEqual(prompt.label, { confirm: "Clear history", cancel: "Cancel" })
+  await pending
+  assert.deepEqual(f.calls, [
+    ["clearStats", { sessionID: "ses_one", confirmed: true }, { location: { directory: "/project/ses_one", workspaceID: "one" } }],
+  ])
+  assert.equal(f.dialogs[0].message, "Routing history cleared.")
+})
+
+test("stats clear never sends a cancelled, dismissed or stale confirmation", async () => {
+  for (const answer of [false, undefined, "yes"]) {
+    const f = fixture(undefined, async () => answer)
+    await f.command.run("stats clear")
+    assert.equal(f.confirmations.length, 1)
+    assert.deepEqual(f.calls, [])
+    assert.deepEqual(f.dialogs, [])
+  }
+
+  for (const leave of [
+    f => { f.route.sessionID = "ses_two" },
+    f => { f.route.type = "home" },
+    f => { f.location.directory = "/other" },
+    f => { f.location.workspaceID = "two" },
+    f => f.command.run("invalid"),
+    f => f.dispose(),
+  ]) {
+    const f = fixture()
+    const pending = f.command.run("stats clear")
+    leave(f)
+    await pending
+    assert.deepEqual(f.calls, [])
+    assert.deepEqual(f.dialogs, [])
+  }
+})
+
+test("stats clear reports disabled history and hides server errors", async () => {
+  const disabled = fixture(async () => "History collection is disabled.")
+  await disabled.command.run("stats clear")
+  assert.equal(disabled.dialogs[0].message, "History collection is disabled.")
+
+  const failed = fixture(async () => { throw new Error("private-details") })
+  await failed.command.run("stats clear")
+  assert.match(failed.dialogs[0].message, /could not confirm/i)
+  assert.doesNotMatch(failed.dialogs[0].message, /private-details/)
+})
+
+test("stats clear ignores a late response in another workspace", async () => {
+  const f = fixture(async () => {
+    f.location.workspaceID = "two"
+    return "Routing history cleared."
+  })
+  await f.command.run("stats clear")
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.dialogs, [])
 })

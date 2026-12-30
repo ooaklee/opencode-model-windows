@@ -46,6 +46,7 @@ function checkSteps(rows, steps, requests) {
 export async function continuousSession({ binary, cwd, env, signal, project, root, config, lab, requestLog }) {
   // Load the installed plugin with a clock that only this test controls.
   const clock = join(root, 'time.txt')
+  const snapshots = join(root, 'history.ndjson')
   const observations = join(root, 'steps.ndjson')
   await writeFile(observations, '')
   let window
@@ -63,13 +64,30 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
   await writeFile(join(fixture, 'index.js'), `
     import { appendFileSync, readFileSync } from 'node:fs'
     import { createPlugin } from ${JSON.stringify(plugin)}
-    export default createPlugin(
+    import { createHistory } from ${JSON.stringify(new URL('./history.js', plugin).href)}
+    const plugin = createPlugin(
       () => new Date(readFileSync(${JSON.stringify(clock)}, 'utf8')),
       step => appendFileSync(${JSON.stringify(observations)}, JSON.stringify(step) + '\\n'),
     )
+    // Inspect the actual KV store after each RPC without adding a public read method.
+    export default { ...plugin, setup(ctx) {
+      return plugin.setup({ ...ctx, rpc: { register(contract, methods) {
+        async function snapshotAfterClear(result) {
+          const reader = createHistory(ctx, false)
+          const snapshot = await reader.read()
+          await reader.dispose()
+          appendFileSync(${JSON.stringify(snapshots)}, JSON.stringify(snapshot) + '\\n')
+          return result
+        }
+        return ctx.rpc.register(contract, {
+          ...methods, clearStats: input => methods.clearStats(input).then(snapshotAfterClear),
+        })
+      } } })
+    } }
   `)
   const options = {
     crossProvider: true,
+    statistics: { enabled: true },
     schedules: { peak: { timezone: 'UTC', mode: 'block', windows: [{ start: '06:00', end: '10:00' }] } },
     models: {
       'lab/primary': { schedule: 'peak', fallback: 'other/backup#low' },
@@ -104,14 +122,17 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       return 'session/' + session.id
     }
 
-    async function command(session, method, spec, selection, expectedPauseUntil) {
-      const input = { sessionID: session.slice('session/'.length), spec, selection, expectedPauseUntil }
+    async function rpc(session, method, fields) {
+      const input = { sessionID: session.slice('session/'.length), ...fields }
       const report = await api('rpc/opencode-model-windows/' + method + '?location[directory]=' + encodeURIComponent(cwd), 'POST', { input })
       assert.doesNotMatch(JSON.stringify(report), /smoke-turn-|offline-smoke-|smoke-response-/)
       assert.deepEqual(requestLog.slice(offset), expected)
       return report
     }
-    return { api, pin, command }
+    function command(session, method, spec, selection, expectedPauseUntil) {
+      return rpc(session, method, { spec, selection, expectedPauseUntil })
+    }
+    return { api, pin, command, rpc }
   }
 
   // Only durable storage survives this server restart.
@@ -138,7 +159,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
   })
 
   await withServer(server, async (...args) => {
-    const { api, pin, command } = client(...args)
+    const { api, pin, command, rpc } = client(...args)
     async function prompt(session, target, { delivery, source = target, scheduled = false } = {}) {
       const marker = 'smoke-turn-' + (expected.length + 1)
       const preferred = source.providerID + '/' + source.id
@@ -259,6 +280,21 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     // The controlled schedule clock must never replace OpenCode's actual start times.
     assert.deepEqual([rows[0].started, rows[2].started], replies.map(m => m.time.created).sort((a, b) => a - b))
     console.log('PASS: pending and completed steps match mock providers, with no serving model for HTTP 400')
+
+    await command(session, 'pause', '30m', 'lab/primary#high', 'none')
+    const beforeClear = await command(session, 'panel')
+    assert.equal(beforeClear.pauseUntil, '2026-12-18T10:30:00.000Z')
+    assert.equal(await rpc(session, 'clearStats', { confirmed: false }), 'Confirm before clearing routing history.')
+    assert.equal(await rpc(session, 'clearStats', { confirmed: true }), 'Routing history cleared for this workspace.')
+    const [retained, cleared] = (await readFile(snapshots, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(retained.incomplete, false)
+    assert.equal(cleared.incomplete, false)
+    const byID = (a, b) => a.id.localeCompare(b.id)
+    assert.deepEqual(retained.rows.sort(byID), rows.filter(row => row.outcome !== 'pending').sort(byID))
+    assert.deepEqual(cleared.rows, [])
+    assert.deepEqual(await command(session, 'panel'), beforeClear)
+    assert.deepEqual((await api(session)).model, preferred)
+    console.log('PASS: clearing routing history requires confirmation and preserves the pause and selection')
   })
   assert.deepEqual(requestLog.slice(offset), expected, 'Unexpected provider traffic during the server lifetime')
 }

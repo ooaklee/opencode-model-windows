@@ -4,6 +4,7 @@
       "package": "@ooaklee/opencode-model-windows@0.6.0",
       "options": {
         "debug": true,
+        "statistics": { "enabled": false },
         "kinds": ["primary", "compaction"],
         "models": {
           "omni-route/ds/deepseek-v4-pro": {
