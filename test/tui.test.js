@@ -21,7 +21,7 @@ function fixture(reply = async () => "Preferred model: lab/primary", confirm = a
           calls.push([name, ...args])
           return reply()
         }
-        return { status: call("status"), pause: call("pause"), resume: call("resume"), clearStats: call("clearStats") }
+        return { status: call("status"), stats: call("stats"), pause: call("pause"), resume: call("resume"), clearStats: call("clearStats") }
       },
     },
     keymap: {
@@ -247,4 +247,52 @@ test("stats clear ignores a late response in another workspace", async () => {
   await f.command.run("stats clear")
   assert.equal(f.calls.length, 1)
   assert.deepEqual(f.dialogs, [])
+})
+
+test("stats requests only the current workspace report and hides errors and stale replies", async () => {
+  const f = fixture(async () => "Collection disabled.")
+  f.location.workspaceID = "here"
+  await f.command.run(" stats ")
+  assert.deepEqual(f.calls, [
+    ["stats", { sessionID: "ses_one" }, { location: { directory: "/project/ses_one", workspaceID: "here" } }],
+  ])
+  assert.deepEqual(f.dialogs, [{ title: "Routing statistics", message: "Collection disabled." }])
+  const pending = f.command.run("stats")
+  f.location.workspaceID = "another"
+  await pending
+  assert.equal(f.dialogs.length, 1)
+  const failed = fixture(async () => { throw new Error("private details") })
+  await failed.command.run("stats")
+  assert.match(failed.dialogs[0].message, /unavailable/i)
+  assert.doesNotMatch(failed.dialogs[0].message, /private/)
+})
+
+test("stats pages repeat the group and subtotal without reading again or changing selection", async () => {
+  const heading = "Workspace · 2027-01-02 to 2027-01-08 UTC\nIncomplete coverage."
+  const group = ["Preferred: lab/main", "Schedule: peak · 06:00–10:00 UTC"]
+  const rows = Array.from({ length: 6 }, (_, i) => "lab/" + i + "  1/6 (16.7%)")
+  const subtotal = "Scheduled fallback  6/6 (100%)"
+  const text = heading + "\n\n" + [...group, ...rows, subtotal].join("\n") +
+    "\n\nPreferred: lab/second\nInline · Outside window UTC\nPending  1/1 (100%)\nScheduled fallback  0/1 (0%)"
+  const f = fixture(async () => text)
+  await f.command.run("stats")
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.confirmations.length, 2)
+  assert.deepEqual(f.confirmations[0].label, { confirm: "Next", cancel: "Close" })
+  for (const [i, page] of f.confirmations.entries()) {
+    assert.equal(page.message, [heading, "", ...group, ...rows.slice(i * 5, i * 5 + 5), subtotal].join("\n"))
+  }
+  assert.match(f.dialogs[0].title, /3\/3/)
+  assert.match(f.dialogs[0].message, /Preferred: lab\/second/)
+  const closed = fixture(async () => text, async () => false)
+  await closed.command.run("stats")
+  assert.equal(closed.confirmations.length, 1)
+  assert.deepEqual(closed.dialogs, [])
+  const moved = fixture(async () => text, async () => {
+    moved.route.sessionID = "another"
+    return true
+  })
+  await moved.command.run("stats")
+  assert.equal(moved.confirmations.length, 1)
+  assert.deepEqual(moved.dialogs, [])
 })

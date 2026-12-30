@@ -25,6 +25,7 @@ export const statusRpc = {
   id: "opencode-model-windows",
   methods: {
     status: { input: session, output: string },
+    stats: { input: session, output: string },
     clearStats: { input: object({ sessionID: string, confirmed: { type: "boolean" } }), output: string },
     panel: { input: session, output: { anyOf: [panel, { type: "null" }] } },
     pause: { input: object({ ...change, spec: string }, ["sessionID", "spec", "selection"]), output: string },

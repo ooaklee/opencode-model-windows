@@ -7,7 +7,7 @@ export default {
   setup(ctx) {
     const rpc = ctx.client.rpc(statusRpc)
     let latest = 0
-    let closePanel
+    let closeView
 
     function currentSession() {
       const route = ctx.ui.router.current()
@@ -16,14 +16,14 @@ export default {
 
     async function run(input) {
       const request = ++latest
-      closePanel?.()
-      closePanel = undefined
+      closeView?.()
+      closeView = undefined
       const action = input?.trim() || "status"
       const spec = action.startsWith("pause ") ? action.slice(6) : undefined
-      if (!["status", "panel", "resume", "stats clear"].includes(action) && !validPauseSpec(spec)) {
+      if (!["status", "panel", "resume", "stats", "stats clear"].includes(action) && !validPauseSpec(spec)) {
         ctx.ui.toast.show({
           variant: "warning",
-          message: "Use /model-windows panel, status, pause 30m, pause 2h, pause until 10:00 (UTC), resume or stats clear.",
+          message: "Use /model-windows panel, status, pause 30m, pause 2h, pause until 10:00 (UTC), resume, stats or stats clear.",
         })
         return
       }
@@ -42,10 +42,10 @@ export default {
         return location?.directory === directory && location.workspaceID === workspaceID
       }
       if (action === "panel") {
-        // Keep OpenTUI and Solid out of the server and the text commands.
+        // Load OpenTUI and Solid only when displaying an interactive view.
         try {
           const { showPanel } = await import("./panel-view.js")
-          if (active()) closePanel = showPanel(ctx, rpc)
+          if (active()) closeView = showPanel(ctx, rpc)
         } catch {
           if (active()) ctx.ui.toast.show({ variant: "warning", message: "Panel unavailable. Use /model-windows status." })
         }
@@ -84,10 +84,23 @@ export default {
         }
       } catch {
         if (action === "status") message = "Routing status is unavailable. Check that the server plugin is running."
+        else if (action === "stats") message = "Routing history unavailable. Check that the server plugin is running."
         else if (action === "stats clear") message = "Could not confirm whether routing history was cleared."
         else message = "Could not confirm the change. Check /model-windows status."
       }
       if (!active()) return
+      if (action === "stats") {
+        if (ctx.ui.dialog.show && message.includes("\n\n")) {
+          try {
+            const { showReport } = await import("./panel-view.js")
+            if (active()) closeView = showReport(ctx, message, active)
+            return
+          } catch {
+            // Hosts without the optional UI libraries can still page through the report.
+          }
+        }
+        return showStats(ctx.ui.dialog, message, active)
+      }
       await ctx.ui.dialog.alert({ title: "Model windows", message })
     }
 
@@ -111,7 +124,28 @@ export default {
     }))
     return () => {
       latest++
-      closePanel?.()
+      closeView?.()
     }
   },
+}
+
+// OpenCode's text dialogs do not scroll. Keep the UTC period, group and
+// subtotal visible when a long list of serving models spans several pages.
+async function showStats(dialog, report, active) {
+  const [header, ...groups] = report.split("\n\n")
+  const pages = []
+  for (const group of groups) {
+    const [preferred, rule, ...rows] = group.split("\n")
+    const subtotal = rows.pop()
+    for (let i = 0; i < rows.length; i += 5) {
+      pages.push([header, "", preferred, rule, ...rows.slice(i, i + 5), subtotal].join("\n"))
+    }
+  }
+  if (!pages.length) pages.push(report)
+  for (const [index, message] of pages.entries()) {
+    if (!active()) return
+    const title = pages.length === 1 ? "Routing statistics" : "Routing statistics · " + (index + 1) + "/" + pages.length
+    if (index === pages.length - 1) return dialog.alert({ title, message })
+    if (!await dialog.confirm({ title, message, label: { confirm: "Next", cancel: "Close" } })) return
+  }
 }

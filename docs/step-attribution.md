@@ -1,6 +1,6 @@
 # Attributing primary assistant steps
 
-[Issue #31](https://github.com/ooaklee/opencode-model-windows/issues/31) provides an internal observer for the local statistics work. The default plugin does not subscribe to step events. Tests supply a synchronous callback as the second argument to [createPlugin](../src/plugin.js). The [local history setting](../README.md#keep-local-routing-history) enables durable collection. The terminal report is tracked separately in [#33](https://github.com/ooaklee/opencode-model-windows/issues/33).
+The plugin records primary assistant steps when you [enable statistics](../README.md#enable-statistics). Run `/model-windows stats` from the terminal slash menu to inspect the recorded outcomes across sessions in this workspace. By default, the plugin leaves collection off and does not subscribe to step events. Tests can also supply a synchronous callback as the second argument to [createPlugin](../src/plugin.js).
 
 ## What counts as a step
 
@@ -34,6 +34,8 @@ Clearing requires a confirmed command in the same session and workspace. Before 
 
 ## Verification
 
-The [continuous-session smoke test](../scripts/smoke-session.mjs) ran against the packed plugin on OpenCode 2.2.7 and 2.7.0 on macOS. It compares observations with loopback provider requests, checks timestamps against assistant messages and covers queued prompts, a provider switch, a pause, manual selection and an HTTP 400 failure. A controlled plugin clock drives the schedule while OpenCode supplies real start timestamps.
+The [continuous-session smoke test](../scripts/smoke-session.mjs) compares observations with loopback provider requests, checks timestamps against assistant messages and covers queued prompts, a provider switch, a pause, manual selection and an HTTP 400 failure. A controlled plugin clock drives the schedule while OpenCode supplies real start timestamps. The test checks the report after both unconfirmed and confirmed requests to clear history.
+
+The [report tests](../test/report.test.js) check grouping, counts and percentages. The [statistics tests](../test/statistics.test.js) cover late completions across restarts, workspace boundaries and read-only access. The [example tests](../test/examples.test.js) reproduce the [published report](../README.md#read-the-report) from the bundled configuration and synthetic steps.
 
 The [history tests](../test/history.test.js) cover expiry, restart, workspace isolation and storage failures. The [event tests](../test/attribution.test.js) and [routing tests](../test/attribution-routing.test.js) simulate event reordering, retries, tool loops, ambiguous evidence and schedule boundaries that are difficult to reproduce reliably through the CLI.
