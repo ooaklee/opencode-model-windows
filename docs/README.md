@@ -1,8 +1,18 @@
 # Model windows in action
 
-[Back to the guide](../README.md) · [v0.5.1](#v051) · [v0.5.0](#v050) · [v0.4.0](#v040) · [v0.3.0](#v030) · [v0.2.2](#v022) · [v0.2.1](#v021) · [v0.2.0](#v020) · [v0.1.0](#v010)
+[Back to the guide](../README.md) · [v0.6.0](#v060) · [v0.5.1](#v051) · [v0.5.0](#v050) · [v0.4.0](#v040) · [v0.3.0](#v030) · [v0.2.2](#v022) · [v0.2.1](#v021) · [v0.2.0](#v020) · [v0.1.0](#v010)
 
-Each demo uses a fixed time in UTC. The previews show which model the plugin would choose. No demo sends a prompt to a live provider.
+The previews use fixed UTC times to show which model the plugin would choose. Session recordings use local mock providers.
+
+## v0.6.0
+
+**[See which models served your steps](../README.md#keep-local-routing-history)**
+
+Enable [workspace statistics](../examples/statistics.jsonc) and open `/model-windows stats` in the terminal. In this example, `lab/fast` serves two steps and `lab/backup` serves one during the peak window. The scheduled fallback subtotal is **3/3**. Outside the window, `lab/primary` serves the only step.
+
+![The seven-day report groups steps by window and serving model. After confirming a clear, the report shows no observations.](./routing-statistics.gif)
+
+[Watch the full terminal recording (MP4, 23 seconds)](./routing-statistics.mp4). The recording uses OpenCode 2.7.0 with a controlled schedule clock. Clearing history affects every session in the current workspace. It leaves model selections and pauses unchanged.
 
 ## v0.5.1
 

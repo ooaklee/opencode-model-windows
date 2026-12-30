@@ -43,6 +43,29 @@ function checkSteps(rows, steps, requests) {
   })
 }
 
+function checkStats(report) {
+  assert.match(report, /^Workspace · \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2} UTC$/m)
+  assert.doesNotMatch(report, /incomplete|[a-f0-9]{64}/i)
+  const groups = report.split('\n\n').filter(section => section.startsWith('Preferred: '))
+  assert.equal(groups.length, 4)
+  function group(model, window, ...counts) {
+    const heading = 'Preferred: ' + model + '\nSchedule: peak · ' + window + ' UTC\n'
+    const section = groups.find(text => text.startsWith(heading))
+    assert.ok(section, 'Missing group: ' + heading)
+    assert.deepEqual(section.slice(heading.length).split('\n'), counts)
+  }
+
+  // The queued prompt kept the primary. Three later prompts followed the schedule.
+  group('lab/primary', '06:00–10:00',
+    'lab/primary  1/4 (25%)', 'other/backup  3/4 (75%)', 'Scheduled fallback  3/4 (75%)')
+  // The pause kept the fallback at 10:00, after the block ended.
+  group('lab/primary', 'Outside window',
+    'lab/primary  2/3 (66.7%)', 'other/backup  1/3 (33.3%)', 'Scheduled fallback  0/3 (0%)')
+  group('lab/unrelated', '06:00–10:00',
+    'lab/unrelated  1/2 (50%)', 'lab/backup  1/2 (50%)', 'Scheduled fallback  1/2 (50%)')
+  group('lab/rejected', 'Outside window', 'Failed  1/1 (100%)', 'Scheduled fallback  0/1 (0%)')
+}
+
 export async function continuousSession({ binary, cwd, env, signal, project, root, config, lab, requestLog }) {
   // Load the installed plugin with a clock that only this test controls.
   const clock = join(root, 'time.txt')
@@ -69,7 +92,7 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
       () => new Date(readFileSync(${JSON.stringify(clock)}, 'utf8')),
       step => appendFileSync(${JSON.stringify(observations)}, JSON.stringify(step) + '\\n'),
     )
-    // Inspect the actual KV store after each RPC without adding a public read method.
+    // Check identities and timestamps that the aggregate report intentionally omits.
     export default { ...plugin, setup(ctx) {
       return plugin.setup({ ...ctx, rpc: { register(contract, methods) {
         async function snapshotAfterClear(result) {
@@ -284,7 +307,11 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     await command(session, 'pause', '30m', 'lab/primary#high', 'none')
     const beforeClear = await command(session, 'panel')
     assert.equal(beforeClear.pauseUntil, '2026-12-18T10:30:00.000Z')
+    checkStats(await command(session, 'stats'))
+    assert.deepEqual(await command(session, 'panel'), beforeClear)
+    console.log('PASS: workspace stats distinguish scheduled fallbacks, retained selections and failed steps')
     assert.equal(await rpc(session, 'clearStats', { confirmed: false }), 'Confirm before clearing routing history.')
+    checkStats(await command(session, 'stats'))
     assert.equal(await rpc(session, 'clearStats', { confirmed: true }), 'Routing history cleared for this workspace.')
     const [retained, cleared] = (await readFile(snapshots, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
     assert.equal(retained.incomplete, false)
@@ -292,6 +319,9 @@ export async function continuousSession({ binary, cwd, env, signal, project, roo
     const byID = (a, b) => a.id.localeCompare(b.id)
     assert.deepEqual(retained.rows.sort(byID), rows.filter(row => row.outcome !== 'pending').sort(byID))
     assert.deepEqual(cleared.rows, [])
+    const emptyReport = await command(session, 'stats')
+    assert.match(emptyReport, /No observations/i)
+    assert.doesNotMatch(emptyReport, /Preferred:|incomplete/i)
     assert.deepEqual(await command(session, 'panel'), beforeClear)
     assert.deepEqual((await api(session)).model, preferred)
     console.log('PASS: clearing routing history requires confirmation and preserves the pause and selection')

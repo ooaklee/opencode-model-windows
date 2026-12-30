@@ -102,6 +102,9 @@ test("the README and bundled examples pin the package version from the manifest"
   const pins = readme.match(/@ooaklee\/opencode-model-windows@[\w.+-]+/g)
   assert.ok(pins?.length, "Missing README package pins")
   for (const pin of pins) assert.equal(pin, spec)
+  const archive = name.slice(1).replace("/", "-") + "-" + version + ".tgz"
+  assert.deepEqual(readme.match(/[\w.-]*opencode-model-windows-[\w.+-]+\.tgz/g), [archive])
+  assert.equal(readme.match(/^git clone --branch (\S+)/m)?.[1], "v" + version)
 })
 
 test("the ordered fallback example matches the README and previews both choices", () => {
@@ -111,4 +114,27 @@ test("the ordered fallback example matches the README and previews both choices"
   assert.deepEqual(JSON.parse(snippet[1]), { plugins: [example(file)] })
   const output = execFileSync(process.execPath, ["src/preview.js", file, "2027-01-08T08:00:00Z"], { encoding: "utf8" })
   assert.match(output, /availability unverified.*lab\/fast#low, lab\/backup/)
+})
+
+test("the npm and GitHub statistics guide reproduces the multi-fallback report", async () => {
+  const { formatStats } = await import("../src/report.js")
+  const section = readFileSync("README.md", "utf8").split(/^## Keep local routing history$/m)[1]?.split(/^## /m)[0]
+  assert.ok(section, "Missing statistics guide")
+  assert.ok(section.includes("/model-windows stats clear"))
+  const config = JSON.parse(section.match(/^```json\n([\s\S]*?)\n```/m)[1])
+  const plugin = example("examples/statistics.jsonc")
+  assert.deepEqual(config.plugins, [plugin])
+  const router = createRouter(plugin.options)
+  assert.equal(router.statistics.enabled, true)
+  const preferred = "lab/primary"
+  const when = new Date("2027-01-08T06:00:00Z")
+  const source = parseRef(preferred)
+  const { name: schedule, window, timezone } = router.describe(source, when)
+  const models = [preferred, ...router.fallbacks(source).map(ref => ref.providerID + "/" + ref.id)]
+  const rows = [60, 25, 10, 3, 2].flatMap((count, index) => Array.from({ length: count }, () => ({
+    preferred, schedule, window, timezone, serving: models[index],
+    outcome: models[index] ? "served" : "unknown", scheduled: index > 0 && index < models.length,
+  })))
+  const report = formatStats({ enabled: true, from: "2027-01-02", to: "2027-01-08", rows })
+  assert.equal(section.match(/^```text\n([\s\S]*?)\n```/m)[1], report)
 })

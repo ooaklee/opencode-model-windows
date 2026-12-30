@@ -3,6 +3,16 @@ import { useTerminalDimensions } from "@opentui/solid"
 import { jsx } from "@opentui/solid/jsx-runtime"
 import { createPanel, panelTarget, panelView } from "./panel.js"
 
+// OpenCode 2.2.7 skips the Solid JSX transform inside node_modules.
+// Use the host runtime directly so installed packages work like local copies.
+function textFor(ctx) {
+  return (children, colour = "base") => jsx("text", {
+    get fg() { return ctx.theme.text[colour] },
+    wrapMode: "char",
+    children,
+  })
+}
+
 // OpenCode supplies the Solid runtime, modal key layer and prompt refocusing.
 export function showPanel(ctx, rpc) {
   const dialog = ctx.ui.dialog
@@ -16,13 +26,7 @@ export function showPanel(ctx, rpc) {
     // Keep the action list in view even if long model names wrap.
     const height = () => Math.max(2, dimensions().height - (compact() ? 7 : 10))
     const body = createMemo(() => view().lines.join("\n"))
-    // OpenCode 2.2.7 skips the Solid JSX transform inside node_modules.
-    // Use the host runtime directly so installed packages work like local copies.
-    const text = (children, colour = "base") => jsx("text", {
-      get fg() { return ctx.theme.text[colour] },
-      wrapMode: "char",
-      children,
-    })
+    const text = textFor(ctx)
     const details = jsx("scrollbox", {
       get maxHeight() { return height() },
       flexGrow: 0,
@@ -67,4 +71,46 @@ export function showPanel(ctx, rpc) {
   }, () => { open = false })
   dialog.set({ size: "large", centered: true })
   return () => { if (open) dialog.clear() }
+}
+
+// One scrollable snapshot, including wrapped identifiers on narrow terminals.
+export function showReport(ctx, report, active) {
+  const dialog = ctx.ui.dialog
+  let open = true
+  const close = () => { if (open) dialog.clear() }
+  dialog.show(() => {
+    const dimensions = useTerminalDimensions()
+    const height = () => Math.max(1, dimensions().height - 6)
+    const text = textFor(ctx)
+    const body = jsx("scrollbox", {
+      get maxHeight() { return height() },
+      flexGrow: 0,
+      contentOptions: { minHeight: 0 },
+      children: text(report),
+    })
+    createEffect(() => {
+      if (!active()) untrack(close)
+    })
+    ctx.keymap.layer(() => ({
+      mode: "modal",
+      commands: [
+        { bind: "up", run: () => body.scrollBy(-1) },
+        { bind: "down", run: () => body.scrollBy(1) },
+        { bind: "pageup", run: () => body.scrollBy(-height()) },
+        { bind: "pagedown", run: () => body.scrollBy(height()) },
+        { bind: "home", run: () => body.scrollTo(0) },
+        { bind: "end", run: () => body.scrollTo(Infinity) },
+      ],
+    }))
+    return jsx("box", {
+      paddingLeft: 1, paddingRight: 1, paddingBottom: 1,
+      children: [
+        text(jsx("b", { children: "Routing statistics" })),
+        body,
+        text(() => dimensions().width < 50 ? "↑↓ PgUp/Dn Home/End esc" : "↑↓ scroll   PgUp/PgDn   Home/End   esc close", "muted"),
+      ],
+    })
+  }, () => { open = false })
+  dialog.set({ size: "large", centered: true })
+  return close
 }

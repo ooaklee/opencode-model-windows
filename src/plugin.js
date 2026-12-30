@@ -1,7 +1,8 @@
 import { createHistory } from "./history.js"
 import { attribution } from "./attribution.js"
 import { createRouter, label, sameModel } from "./router.js"
-import { pauseControl } from "./pause.js"
+import { formatStats } from "./report.js"
+import { localSession, pauseControl } from "./pause.js"
 import { installSessionSwitcher, sessionQueue } from "./session.js"
 import { chooseRoute, readCatalogue } from "./catalogue.js"
 import { readPanel, readStatus } from "./status.js"
@@ -87,6 +88,14 @@ async function setup(ctx, now, observe) {
   try {
     if (ctx.rpc?.register) {
       const registration = await ctx.rpc.register(statusRpc, {
+        async stats({ sessionID }) {
+          try {
+            if (!sessionID || !await localSession(ctx, sessionID)) return "Session unavailable at this location."
+            return formatStats(await history.read())
+          } catch {
+            return "Routing history unavailable."
+          }
+        },
         clearStats: history.clear,
         pause(input) {
           return pauses.change("pause", input)

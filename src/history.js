@@ -214,7 +214,7 @@ export function createHistory(ctx, enabled) {
     return serial(async () => {
       const range = period()
       const base = { enabled, from: range.from, to: range.to }
-      if (!workspace) return { ...base, unavailable: true }
+      if (!workspace || workspace !== workspaceKey(ctx.location)) return { ...base, unavailable: true }
       try {
         await maintain()
         const { through, unfinished } = await cutoff()
@@ -241,7 +241,7 @@ export function createHistory(ctx, enabled) {
         }
         return { ...base, rows, incomplete, unavailable: false }
       } catch {
-        if (enabled) await markGap()
+        // A failed read alone does not mean any steps were lost.
         return { ...base, unavailable: true }
       }
     })

@@ -18,11 +18,9 @@ In this offline preview, DeepSeek Flash and V4 Pro share a [named schedule](#sha
 
 </details>
 
-[Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Local history](#keep-local-routing-history) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
+[Configuration](#configuration) · [Validation](#check-your-configuration) · [Preview](#preview-without-sending-a-request) · [Session status](#check-session-status) · [Terminal panel](#use-the-terminal-panel) · [Pause routing](#pause-routing-for-one-session) · [Routing statistics](#keep-local-routing-history) · [Ordered fallbacks](#choose-an-ordered-fallback) · [Provider switching](#switching-between-providers) · [Rules](#rules) · [Development](#development) · [Licence](#licence)
 
 ## Install from npm
-
-If npm still lists an earlier version, use the [Git installation](#using-git) to try v0.6.0.
 
 [OpenCode can install the plugin](https://opencode.ai/docs/build/plugins) directly from npm. Copy **one** of the configurations below into your project or global `opencode.jsonc`. If you already have a `plugins` array, add just the entry inside it. OpenCode downloads the pinned version when it loads the configuration. To disable the plugin, remove its entry and reload.
 
@@ -127,32 +125,20 @@ npm install @ooaklee/opencode-model-windows@0.6.0
 
 In [either configuration](#configuration), replace only the `package` value with `"./node_modules/@ooaklee/opencode-model-windows"` and run `opencode reload`. Keep a single plugin entry.
 
+To download the same release as an archive, run `npm pack @ooaklee/opencode-model-windows@0.6.0`. Install the resulting file with `npm install --ignore-scripts ./ooaklee-opencode-model-windows-0.6.0.tgz` and use the same local path.
+
 ### Using Git
 
 From the directory containing `opencode.jsonc`, clone the repository if you want to customise the plugin or run its tests. Use Node.js 22.19 or later and npm.
 
 ```sh
-git clone https://github.com/ooaklee/opencode-model-windows.git
+git clone --branch v0.6.0 https://github.com/ooaklee/opencode-model-windows.git
 cd opencode-model-windows
 npm ci --ignore-scripts
 cd ..
 ```
 
 Set `package` to `"./opencode-model-windows"`. OpenCode resolves this path relative to your configuration file. In the validation and preview commands below, replace `npx --yes @ooaklee/opencode-model-windows@0.6.0` with `node ./opencode-model-windows/src/preview.js`.
-
-<details>
-<summary>Using the original GitHub release archive</summary>
-
-Download `opencode-model-windows-0.1.0.tgz` and `SHA256SUMS` from the [v0.1.0 release](https://github.com/ooaklee/opencode-model-windows/releases/tag/v0.1.0). In the directory containing your `opencode.jsonc`, verify and install the archive.
-
-```sh
-shasum -a 256 -c SHA256SUMS
-npm install --ignore-scripts ./opencode-model-windows-0.1.0.tgz
-```
-
-This archive predates the npm scope and supports same-provider schedules only. Set `package` to `"./node_modules/opencode-model-windows"`.
-
-</details>
 
 ## Check your configuration
 
@@ -239,7 +225,7 @@ Next change: 2027-01-08T10:00:00.000Z -> lab/fast
 
 In an open session, choose **Open model windows panel** from the command palette. You can also select `/model-windows-panel` from the slash menu or use `/model-windows panel`. Opening and refreshing the panel leave the selected provider alone and send no prompts. The panel shows the session ID and omits the conversation title and messages.
 
-**New in v0.5.0.** At 08:32 UTC, the schedule predicts `lab/backup`. Pausing keeps the pinned `lab/primary` for the next request. Resuming brings back the scheduled fallback. This example uses a fresh session, so **Last confirmed** stays `unknown` throughout.
+At 08:32 UTC, the schedule predicts `lab/backup`. Pausing keeps the pinned `lab/primary` for the next request. Resuming brings back the scheduled fallback. This example uses a fresh session, so **Last confirmed** stays `unknown` throughout.
 
 ![Keyboard walkthrough of a one-hour routing pause, its expiry at 09:32 UTC and an early return to lab/backup](./docs/terminal-panel.gif)
 
@@ -254,7 +240,7 @@ Missing model information appears as `unknown`. If no available fallback can be 
 
 ## Pause routing for one session
 
-Since v0.4.0, you can pause routing without editing shared rules. In an open terminal session, select `/model-windows` from the slash menu. If the command is missing, avoid sending it as a prompt.
+You can pause routing without editing shared rules. In an open terminal session, select `/model-windows` from the slash menu. If the command is missing, avoid sending it as a prompt.
 
 ```text
 /model-windows pause 30m
@@ -273,19 +259,90 @@ When the pause ends, the next eligible request follows the current schedule. [Sw
 
 ## Keep local routing history
 
-Collection is off by default. To record new primary assistant steps for your configured models, add this property alongside `models` in the plugin’s `options` object.
+Since v0.6.0, `/model-windows stats` shows how often each fallback serves steps across sessions in the current workspace. The report counts primary assistant steps for your configured models. A single prompt can produce several steps when the assistant calls tools and uses their results. Retries of the same step count once.
 
-```jsonc
-"statistics": { "enabled": true }
+<details>
+<summary>Watch the seven-day report and see how to clear workspace history</summary>
+
+![OpenCode reports two steps on lab/fast and one on lab/backup during peak hours. The preferred model serves the off-peak step.](./docs/routing-statistics.gif)
+
+The [full terminal recording](./docs/routing-statistics.mp4) uses local mock providers in OpenCode 2.7.0.
+
+</details>
+
+### Enable statistics
+
+Collection is off by default. Add `"statistics": { "enabled": true }` alongside `models` in your plugin options and run `opencode reload`. Collection starts with new steps.
+
+This [example](./examples/statistics.jsonc) uses three ordered fallbacks. Replace the sample model IDs with your own.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
+      "options": {
+        "statistics": { "enabled": true },
+        "schedules": {
+          "peak": {
+            "timezone": "UTC",
+            "windows": [{ "start": "06:00", "end": "10:00" }]
+          }
+        },
+        "models": {
+          "lab/primary": {
+            "schedule": "peak",
+            "fallbacks": ["lab/fast", "lab/backup", "lab/third"]
+          }
+        }
+      }
+    }
+  ]
+}
 ```
 
-The plugin keeps the current UTC day and the previous six days of [step outcomes](./docs/step-attribution.md) in OpenCode’s local storage for this workspace. A prompt can involve several steps. History includes model names, schedule details, timestamps and hashed identifiers. It excludes prompts, responses, credentials and provider URLs. Collection sends no telemetry or extra model requests.
+### Read the report
 
-Set `enabled` to `false` to stop recording. Existing entries still expire. To remove them immediately, select `/model-windows stats clear` in an open session and confirm. This clears all sessions’ statistics in the current workspace, even with collection disabled. Active pauses and preferred models stay intact. The plugin keeps the clear time and a temporary marker for each pending step so retries cannot bring back cleared history.
+In an open terminal session, select `/model-windows` from the slash menu and enter `stats`. If the command is missing, avoid submitting it as a prompt. Opening the report makes no provider requests and leaves your selection and pauses unchanged.
+
+Use **↑** and **↓** or **Page Up** and **Page Down** to scroll. **Home** and **End** jump to the first and last lines. Press **Esc** to close. Without the optional terminal UI libraries, choose **Next** to read longer reports or **Close** to stop.
+
+This example shows 100 steps in the `peak` window. The three fallback models handle 38 of them.
+
+```text
+Workspace · 2027-01-02 to 2027-01-08 UTC
+
+Preferred: lab/primary
+Schedule: peak · 06:00–10:00 UTC
+lab/primary  60/100 (60%)
+lab/fast  25/100 (25%)
+lab/backup  10/100 (10%)
+lab/third  3/100 (3%)
+Unknown  2/100 (2%)
+Scheduled fallback  38/100 (38%)
+```
+
+**Scheduled fallback** is a subtotal. It combines the 25 + 10 + 3 confirmed substitutions above. A step counts towards this subtotal only when OpenCode confirms that the scheduled fallback serves it. If a pause keeps a fallback selected, the model can appear in its own row without increasing the subtotal. Skipped candidates receive no credit.
+
+The period covers today and the previous six UTC calendar days. The plugin groups steps by the original preferred provider and model, schedule, window and time zone at step start. Excluded dates and steps outside a window have separate groups.
+
+Each percentage uses all observed steps in its group, including **Unknown** (the step succeeds but the serving model is unclear), **Failed** and **Pending**. A late completion replaces the pending entry, keeping the total unchanged. Reopen the report to see updates.
+
+- **Incomplete coverage** means the plugin lacks some evidence. Percentages use only the recorded steps.
+- **No observations** means the period contains no recorded steps. The report shows no percentages.
+- **Routing history unavailable** means the plugin cannot read the history.
+
+### Stop recording or clear history
+
+Set `statistics.enabled` to `false` and run `opencode reload`. The report shows **Collection disabled** and keeps existing results visible until they expire.
+
+To delete history for **all sessions in this workspace**, run `/model-windows stats clear` from the slash menu and choose **Clear history**. Choose **Cancel** to keep the records. Clearing works even when collection is disabled. It preserves active pauses and preferred models. If collection stays enabled, the plugin continues recording new steps.
+
+OpenCode stores [step outcomes](./docs/step-attribution.md) locally with model and schedule labels, timestamps and hashed identifiers. Collection excludes prompts, responses, credentials and provider URLs and sends no telemetry. Clearing keeps the clear time and temporary markers for pending steps to prevent retries from recreating them.
 
 ## Choose an ordered fallback
 
-Since v0.4.0, you can use `fallbacks` to list models in order of preference. The [ordered fallback example](./examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
+Use `fallbacks` to list models in order of preference. The [ordered fallback example](./examples/ordered-fallbacks.jsonc) routes away from `lab/primary` every day from 06:00 to 10:00 UTC.
 
 ```json
 {
@@ -366,7 +423,7 @@ lab/pro -> lab/backup-pro
 
 ## Skip public holidays and other dates
 
-From v0.3.0, add `excludeDates` alongside `windows` in an inline rule or a named schedule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar.
+Add `excludeDates` alongside `windows` in an inline rule or a named schedule. You supply the dates in `YYYY-MM-DD` format. The plugin works offline and does not download a holiday calendar.
 
 For example, replace the rule for `omni-route/ds/deepseek-v4-pro` in the [OmniRoute configuration](#one-provider-omniroute) with the following rule.
 
@@ -433,7 +490,7 @@ npm test
 npm run preview -- examples/opencode.jsonc 2026-12-18T09:45:00Z primary
 ```
 
-The server plugin has no runtime dependencies. The CLI uses `jsonc-parser` for validation and previews. OpenCode supplies OpenTUI and Solid when you open the panel. They are optional peers, so headless installs can omit them. Use `npm pack` to create a local installable archive.
+The server plugin has no runtime dependencies. The CLI uses `jsonc-parser` for validation and previews. OpenCode supplies OpenTUI and Solid for the panel and scrollable statistics report. They are optional peers, so headless installs can omit them. Use `npm pack` to create a local installable archive.
 
 This independent OpenCode v2 plugin adapts [OpenCode PR #64222](https://github.com/anomalyco/opencode/pull/64222) and [issue #63712](https://github.com/anomalyco/opencode/issues/63712) using the [experimental model resolve hook](https://opencode.ai/docs/build/plugins/server#model-resolve).
 
@@ -462,7 +519,7 @@ The suite uses isolated OpenCode settings, two local mock providers and distinct
 
 The smoke test checks that each prompt reaches the expected provider and model exactly once, with the expected variant and dummy credential. It covers same-provider routing, switching providers and restoring the original selection after a restart. The ordered fallback checks cover a missing model, a disabled model and a missing variant. One mock returns HTTP 400 deliberately. The test verifies that the error reaches the CLI and no second request is sent.
 
-The continuous-session test compares [step attribution](./docs/step-attribution.md) with the requests the mock providers received. It checks that each observed step has one pending update and one outcome, and that a rejected request gets no serving model. The default plugin leaves this observer off.
+The continuous-session test compares [step attribution](./docs/step-attribution.md) with the requests the mock providers receive. It checks that each observed step has one pending update and one outcome, and that a rejected request gets no serving model. It also verifies that clearing the report requires confirmation and preserves the session’s pause and selection. The default plugin leaves this observer off.
 
 A separate scenario uses a fixed 06:00–10:00 UTC window. Only the plugin’s test clock advances. A response starts on `lab/primary#high` at 05:59:59. A prompt queued at 06:00 waits for that response and uses the same model. The next eligible prompt switches to `other/backup#low`. Pausing until 10:30 keeps that fallback selected at 10:00. After an early resume, the next eligible prompt restores the original pin.
 

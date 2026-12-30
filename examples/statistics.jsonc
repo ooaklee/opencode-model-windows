@@ -1,0 +1,25 @@
+{
+  "plugins": [
+    {
+      "package": "@ooaklee/opencode-model-windows@0.6.0",
+      "options": {
+        // Run /model-windows stats in the terminal slash menu to read the workspace report.
+        // Set enabled to false and reload OpenCode to stop recording new steps.
+        "statistics": { "enabled": true },
+        "schedules": {
+          "peak": {
+            "timezone": "UTC",
+            "windows": [{ "start": "06:00", "end": "10:00" }]
+          }
+        },
+        "models": {
+          // Replace all four model IDs with entries from your OpenCode catalogue.
+          "lab/primary": {
+            "schedule": "peak",
+            "fallbacks": ["lab/fast", "lab/backup", "lab/third"]
+          }
+        }
+      }
+    }
+  ]
+}
